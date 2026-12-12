@@ -291,3 +291,39 @@ func checkContentType(t *testing.T, rec *httptest.ResponseRecorder) {
 }
 
 var _ service.Service = (*fakeService)(nil)
+
+func TestSummaryDates(t *testing.T) {
+	for _, query := range []string{"", "from=2026-01-01", "from=2026-02-30&to=2026-03-01", "from=2026-02-01&to=2026-01-31"} {
+		rec := doRequest(t, newFakeService(), http.MethodGet, "/api/reports/summary?"+query, "")
+		if rec.Code != 400 || !strings.Contains(rec.Body.String(), "error") {
+			t.Errorf("%s: %d %s", query, rec.Code, rec.Body)
+		}
+	}
+}
+
+type waitingService struct {
+	*fakeService
+	stopped chan struct{}
+}
+
+func (s *waitingService) GetReportSummary(ctx context.Context, from, to string) (service.ReportSummary, error) {
+	defer close(s.stopped)
+	<-ctx.Done()
+	return service.ReportSummary{}, ctx.Err()
+}
+
+func TestSummaryTimeout(t *testing.T) {
+	svc := &waitingService{newFakeService(), make(chan struct{})}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/reports/summary?from=2026-01-01&to=2026-01-01", nil)
+	NewRouterWithTimeout(svc, 10*time.Millisecond).ServeHTTP(rec, req)
+	checkContentType(t, rec)
+	if rec.Code != 504 || strings.TrimSpace(rec.Body.String()) != `{"error":"request timed out or canceled"}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	select {
+	case <-svc.stopped:
+	case <-time.After(time.Second):
+		t.Fatal("service did not stop")
+	}
+}

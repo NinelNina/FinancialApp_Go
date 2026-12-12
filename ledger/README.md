@@ -8,19 +8,19 @@
 
 ```text
 ledger/
-├── domain/                         # сущности, валидация, ошибки и контракты
-│   ├── budget.go                   # Budget
-│   ├── transaction.go              # Transaction
-│   ├── errors.go                   # ErrBudgetExceeded, ErrNotFound
-│   └── contracts.go                # BudgetRepository, ExpenseRepository, ReportCache
-├── service/                        # интерфейс Service и бизнес-логика
+├── domain/
+│   ├── budget.go
+│   ├── transaction.go
+│   ├── errors.go
+│   └── contracts.go
+├── service/
 │   └── service.go
-├── internal/repository/pg/         # PostgreSQL-реализация контрактов
+├── internal/repository/pg/
 │   ├── budget.go
 │   └── expense.go
-├── internal/repository/rediscache/ # Redis-реализация кэша отчётов
+├── internal/repository/rediscache/
 │   └── report_cache.go
-├── app/                            # фабрика: env -> sql.DB/Redis -> сервис
+├── app/
 │   ├── app.go
 │   └── config.go
 ├── cmd/ledger/main.go
@@ -43,7 +43,7 @@ ledger/
 | Бюджеты | PostgreSQL, таблица `budgets` | уникальная `category`, лимит `limit_amount` |
 | Сводный отчёт | Redis, ключ `report:summary:<from>:<to>` | JSON, TTL **30 секунд** |
 
-Раньше транзакции и бюджеты хранились в памяти процесса (срез и `map`). Теперь источник истины — PostgreSQL, поэтому данные сохраняются между перезапусками. Отчёт не хранится в БД как отдельная сущность: он вычисляется SQL-запросом `SUM(amount) ... GROUP BY category` и кладётся в Redis, чтобы повторные одинаковые запросы не нагружали базу.
+Раньше транзакции и бюджеты хранились в памяти процесса (срез и `map`). Теперь источник истины — PostgreSQL, поэтому данные сохраняются между перезапусками. Отчёт не хранится в БД как отдельная сущность: сервис параллельно вычисляет суммы по категориям и кладётся в Redis, чтобы повторные одинаковые запросы не нагружали базу.
 
 ## Требования
 
@@ -85,7 +85,6 @@ docker exec cashapp-redis redis-cli ping
 
 ```bash
 createdb -U postgres -h localhost cashapp
-# или:
 psql -U postgres -h localhost -c "CREATE DATABASE cashapp;"
 ```
 
@@ -106,10 +105,8 @@ go install github.com/pressly/goose/v3/cmd/goose@latest
 ```bash
 export DATABASE_URL="postgres://postgres:postgres@localhost:5432/cashapp?sslmode=disable"
 
-# применить все миграции
 goose -dir ledger/migrations postgres "$DATABASE_URL" up
 
-# проверить статус
 goose -dir ledger/migrations postgres "$DATABASE_URL" status
 ```
 
@@ -124,13 +121,10 @@ Fri Nov 27 10:51:43 2026 -- 20261113151541_init_tables.sql
 Полезные команды:
 
 ```bash
-# откатить последнюю миграцию
 goose -dir ledger/migrations postgres "$DATABASE_URL" down
 
-# откатить всё
 goose -dir ledger/migrations postgres "$DATABASE_URL" reset
 
-# применить заново
 goose -dir ledger/migrations postgres "$DATABASE_URL" up
 ```
 
@@ -227,16 +221,10 @@ Successfully connected to Redis
 
 1. Формирует ключ `report:summary:<from>:<to>`, например `report:summary:2026-01-01:2026-12-31`.
 2. Пытается прочитать JSON из Redis. При попадании возвращает его без запроса к PostgreSQL.
-3. При промахе выполняет запрос:
-
-   ```sql
-   SELECT category, COALESCE(SUM(amount), 0)
-   FROM expenses
-   WHERE date >= $1 AND date <= $2
-   GROUP BY category
-   ```
-
-4. Складывает суммы в `total`, сохраняет JSON в Redis с TTL `30s`.
+3. При промахе запускает heartbeat и получает категории через `SELECT DISTINCT category FROM expenses WHERE date BETWEEN $1 AND $2`.
+4. Для каждой категории запускает горутину с запросом `SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE category = $1 AND date BETWEEN $2 AND $3`. Все запросы используют контекст, производный от контекста HTTP-запроса.
+5. Каждая горутина записывает сумму в свою ячейку среза. После `WaitGroup.Wait()` сервис собирает `by_category` и `total`. При ошибке отменяет остальные запросы и пропускает запись в кэш.
+6. Каждые 400 мс тикер пишет `report: calculating`. При завершении или отмене сервис останавливает тикер и дожидается выхода фоновой горутины. Готовый отчёт сохраняется в Redis на 30 секунд.
 
 Важно:
 
@@ -269,7 +257,7 @@ docker exec cashapp-redis redis-cli TTL "report:summary:2026-01-01:2026-12-31"
 * `service.SetBudget` валидирует бюджет и вызывает `BudgetRepository.Upsert` — `INSERT ... ON CONFLICT(category) DO UPDATE`, поэтому повторный запрос обновляет лимит.
 * `service.ListTransactions` вызывает `ExpenseRepository.List` — сортировка `date DESC, id DESC`.
 * `service.ListBudgets` вызывает `BudgetRepository.List` — сортировка по `category`.
-* `service.GetReportSummary` читает/пишет `ReportCache`, а при промахе вызывает `ExpenseRepository.SumByCategoryBetween`.
+* `service.GetReportSummary` читает/пишет `ReportCache`, а при промахе вызывает `CategoriesBetween` и `SumByCategoryBetween`.
 
 ## Тесты
 

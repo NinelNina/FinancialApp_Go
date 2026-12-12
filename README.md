@@ -34,43 +34,43 @@ Gateway ──> service.Service <── app (фабрика)
 
 ```text
 go_task2/
-├── go.work                       # рабочее пространство с модулями gateway и ledger
-├── docker-compose.yml            # PostgreSQL 16 и Redis для локального запуска
+├── go.work
+├── docker-compose.yml
 ├── gateway/
-│   ├── README.md                 # запуск Gateway, API и cURL-примеры
+│   ├── README.md
 │   ├── go.mod
-│   ├── main.go                   # app.New(ctx) -> api.NewRouter(svc)
+│   ├── main.go
 │   └── internal/api/
-│       ├── dto.go                # DTO и преобразования в типы сервиса
-│       ├── handlers.go           # Handler{svc service.Service}
-│       ├── handlers_test.go      # HTTP-тесты с fake-сервисом
-│       ├── middleware.go         # логирование запросов
-│       └── router.go             # NewRouter(svc service.Service)
+│       ├── dto.go
+│       ├── handlers.go
+│       ├── handlers_test.go
+│       ├── middleware.go
+│       └── router.go
 ├── ledger/
-│   ├── README.md                 # БД, миграции, архитектура и запуск
+│   ├── README.md
 │   ├── go.mod
-│   ├── ledger_test.go            # тесты валидации и правила бюджета
+│   ├── ledger_test.go
 │   ├── domain/
-│   │   ├── budget.go             # Budget и Validate
-│   │   ├── transaction.go        # Transaction и Validate
-│   │   ├── errors.go             # ErrBudgetExceeded, ErrNotFound
-│   │   └── contracts.go          # BudgetRepository, ExpenseRepository, ReportCache
+│   │   ├── budget.go
+│   │   ├── transaction.go
+│   │   ├── errors.go
+│   │   └── contracts.go
 │   ├── service/
-│   │   └── service.go            # Service, реализация, правило бюджета, кэш отчёта
+│   │   └── service.go
 │   ├── internal/repository/
 │   │   ├── pg/
-│   │   │   ├── budget.go         # upsert, GetByCategory, List
-│   │   │   └── expense.go        # Add (RETURNING id), List, SumByCategory, SumByCategoryBetween
+│   │   │   ├── budget.go
+│   │   │   └── expense.go
 │   │   └── rediscache/
-│   │       └── report_cache.go   # JSON-кэш отчёта с TTL
+│   │       └── report_cache.go
 │   ├── app/
-│   │   ├── app.go                # New(ctx) (service.Service, closeFn, error)
-│   │   └── config.go             # DATABASE_URL/DB_* и REDIS_*
-│   ├── cmd/ledger/main.go        # проверка подключений через фабрику
+│   │   ├── app.go
+│   │   └── config.go
+│   ├── cmd/ledger/main.go
 │   └── migrations/
 │       └── 20261113151541_init_tables.sql
 ├── .gitignore
-└── README.md                     # этот файл
+└── README.md
 ```
 
 ## Инициализация в Gateway
@@ -158,6 +158,37 @@ curl "http://localhost:8080/api/reports/summary?from=2026-01-01&to=2026-12-31"
 ```
 
 Полный набор примеров, включая два одинаковых запроса отчёта для демонстрации кэша, — в [gateway/README.md](gateway/README.md).
+
+## Сводка расходов
+
+```bash
+curl -i "http://localhost:8080/api/reports/summary?from=2026-01-01&to=2026-01-31"
+```
+
+Обе даты обязательны, границы включены. Неверная дата или `from > to` дают HTTP 400. Пример ответа HTTP 200:
+
+```json
+{"from":"2026-01-01","to":"2026-01-31","total":32.5,"by_category":{"bus":7,"food":25.5}}
+```
+
+Если расходов нет, возвращаются `total: 0` и пустой объект `by_category`. При промахе кэша Ledger параллельно считает суммы по категориям и сохраняет готовую сводку в Redis на 30 секунд.
+
+## Таймауты запросов
+
+Gateway ограничивает обработку каждого запроса двумя секундами (`2s`). Чтобы изменить лимит, задайте положительную длительность в `REQUEST_TIMEOUT` перед запуском Gateway. Например, в PowerShell из каталога `gateway`:
+
+```powershell
+$env:REQUEST_TIMEOUT = "50ms"
+go run .
+```
+
+После проверки остановите сервер, выполните `Remove-Item Env:REQUEST_TIMEOUT` и запустите его снова. При отмене контекста или превышении лимита API возвращает **504 Gateway Timeout** с JSON:
+
+```json
+{"error":"request timed out or canceled"}
+```
+
+Если клиент уже закрыл соединение, он не получит ответ. Отмена передаётся в Ledger и SQL-запросы. Для проверки используйте период без записи в кэше. Быстрый запрос может успеть даже за 50 мс. При расчёте дольше 400 мс в логе появляется `report: calculating`, а при отмене расчёта — `canceled via ctx.Done` и `heartbeat stopped`.
 
 ## Тесты
 

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"ledger/domain"
+	"log"
+	"sync"
 	"time"
 )
 
@@ -82,31 +84,92 @@ func (s *service) ListTransactions(ctx context.Context) ([]Transaction, error) {
 }
 
 func (s *service) GetReportSummary(ctx context.Context, from, to string) (ReportSummary, error) {
+	if err := ctx.Err(); err != nil {
+		return ReportSummary{}, err
+	}
 	key := fmt.Sprintf("report:summary:%s:%s", from, to)
 
 	cached, found, err := s.cache.Get(ctx, key)
 	if err != nil {
 		return ReportSummary{}, err
 	}
+	if ctx.Err() != nil {
+		return ReportSummary{}, ctx.Err()
+	}
 	if found {
 		return cached, nil
 	}
 
-	byCategory, err := s.expenses.SumByCategoryBetween(ctx, from, to)
+	summary, err := s.calculateSummary(ctx, from, to)
 	if err != nil {
 		return ReportSummary{}, err
 	}
 
-	summary := ReportSummary{
-		From:       from,
-		To:         to,
-		ByCategory: byCategory,
-	}
-	for _, sum := range byCategory {
-		summary.Total += sum
-	}
-
 	_ = s.cache.Set(ctx, key, summary, reportCacheTTL)
+	if err := ctx.Err(); err != nil {
+		return ReportSummary{}, err
+	}
+	return summary, nil
+}
 
+func (s *service) calculateSummary(ctx context.Context, from, to string) (ReportSummary, error) {
+	work, cancel := context.WithCancelCause(ctx)
+	var heartbeat sync.WaitGroup
+	heartbeat.Go(func() {
+		ticker := time.NewTicker(400 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-work.Done():
+				return
+			case <-ticker.C:
+				log.Print("report: calculating")
+			}
+		}
+	})
+	defer func() {
+		cancel(nil)
+		heartbeat.Wait()
+		if ctx.Err() != nil {
+			log.Printf("report: canceled via ctx.Done (%v), workers finished, heartbeat stopped", ctx.Err())
+		} else {
+			log.Print("report: workers finished, heartbeat stopped")
+		}
+	}()
+
+	categories, err := s.expenses.CategoriesBetween(work, from, to)
+	if err != nil {
+		return ReportSummary{}, err
+	}
+	sums := make([]float64, len(categories))
+	var workers sync.WaitGroup
+	for i, category := range categories {
+		if work.Err() != nil {
+			break
+		}
+		workers.Go(func() {
+			if work.Err() != nil {
+				return
+			}
+			sum, err := s.expenses.SumByCategoryBetween(work, category, from, to)
+			if err != nil {
+				cancel(err)
+				return
+			}
+			sums[i] = sum
+		})
+	}
+	workers.Wait()
+	if err := context.Cause(work); err != nil {
+		return ReportSummary{}, err
+	}
+	summary := ReportSummary{From: from, To: to, ByCategory: make(map[string]float64, len(categories))}
+	for i, category := range categories {
+		if err := ctx.Err(); err != nil {
+			return ReportSummary{}, err
+		}
+		summary.ByCategory[category] = sums[i]
+		summary.Total += sums[i]
+	}
 	return summary, nil
 }

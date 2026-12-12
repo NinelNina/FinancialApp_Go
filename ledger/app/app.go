@@ -33,9 +33,10 @@ func New(ctx context.Context) (service.Service, func() error, error) {
 	}
 
 	redisClient := redis.NewClient(&redis.Options{
-		Addr:     cfg.redisAddr,
-		Password: cfg.redisPassword,
-		DB:       cfg.redisDB,
+		ContextTimeoutEnabled: true,
+		Addr:                  cfg.redisAddr,
+		Password:              cfg.redisPassword,
+		DB:                    cfg.redisDB,
 	})
 	if err := redisClient.Ping(ctx).Err(); err != nil {
 		_ = redisClient.Close()

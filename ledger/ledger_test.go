@@ -66,24 +66,28 @@ func (r *testExpenseRepository) SumByCategory(_ context.Context, category string
 	return sum, nil
 }
 
-func (r *testExpenseRepository) SumByCategoryBetween(_ context.Context, from, to string) (map[string]float64, error) {
-	fromDate, err := time.Parse("2006-01-02", from)
-	if err != nil {
-		return nil, err
-	}
-	toDate, err := time.Parse("2006-01-02", to)
-	if err != nil {
-		return nil, err
-	}
-
-	sums := make(map[string]float64)
-	for _, transaction := range r.transactions {
-		if transaction.Date.Before(fromDate) || transaction.Date.After(toDate) {
-			continue
+func (r *testExpenseRepository) CategoriesBetween(ctx context.Context, from, to string) ([]string, error) {
+	seen := map[string]bool{}
+	var categories []string
+	for _, tx := range r.transactions {
+		date := tx.Date.Format(time.DateOnly)
+		if date >= from && date <= to && !seen[tx.Category] {
+			seen[tx.Category] = true
+			categories = append(categories, tx.Category)
 		}
-		sums[transaction.Category] += transaction.Amount
 	}
-	return sums, nil
+	return categories, ctx.Err()
+}
+
+func (r *testExpenseRepository) SumByCategoryBetween(ctx context.Context, category, from, to string) (float64, error) {
+	var sum float64
+	for _, tx := range r.transactions {
+		date := tx.Date.Format(time.DateOnly)
+		if tx.Category == category && date >= from && date <= to {
+			sum += tx.Amount
+		}
+	}
+	return sum, ctx.Err()
 }
 
 func TestTransactionValidate(t *testing.T) {
@@ -169,5 +173,84 @@ func TestBudgetLimit(t *testing.T) {
 	}
 	if len(transactions) != 1 {
 		t.Errorf("len(ListTransactions()) = %v, want %v", len(transactions), 1)
+	}
+}
+
+type concurrentExpenses struct {
+	*testExpenseRepository
+	started chan string
+	release chan struct{}
+	stopped chan string
+}
+
+func (r *concurrentExpenses) SumByCategoryBetween(ctx context.Context, category, from, to string) (float64, error) {
+	r.started <- category
+	defer func() { r.stopped <- category }()
+	select {
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	case <-r.release:
+		return r.testExpenseRepository.SumByCategoryBetween(ctx, category, from, to)
+	}
+}
+
+type emptyCache struct{}
+
+func (emptyCache) Get(context.Context, string) (domain.ReportSummary, bool, error) {
+	return domain.ReportSummary{}, false, nil
+}
+func (emptyCache) Set(context.Context, string, domain.ReportSummary, time.Duration) error { return nil }
+
+func TestConcurrentSummary(t *testing.T) {
+	for _, mode := range []string{"success", "cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			date := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			repo := &concurrentExpenses{
+				testExpenseRepository: &testExpenseRepository{transactions: []domain.Transaction{
+					{Category: "food", Amount: 10, Date: date},
+					{Category: "food", Amount: 15.5, Date: date.AddDate(0, 0, 30)},
+					{Category: "bus", Amount: 7, Date: date},
+					{Category: "bus", Amount: 90, Date: date.AddDate(0, 1, 0)},
+				}},
+				started: make(chan string, 2), release: make(chan struct{}), stopped: make(chan string, 2),
+			}
+			svc := service.New(nil, repo, emptyCache{})
+			done := make(chan error, 1)
+			var report domain.ReportSummary
+			go func() {
+				var err error
+				report, err = svc.GetReportSummary(ctx, "2026-01-01", "2026-01-31")
+				done <- err
+			}()
+			for range 2 {
+				select {
+				case <-repo.started:
+				case <-ctx.Done():
+					t.Fatal("workers did not start concurrently")
+				}
+			}
+			if mode == "cancel" {
+				cancel()
+			} else {
+				close(repo.release)
+			}
+			select {
+			case err := <-done:
+				if len(repo.stopped) != 2 {
+					t.Fatal("workers still running")
+				}
+				if mode == "cancel" {
+					if !errors.Is(err, context.Canceled) {
+						t.Fatalf("expected cancellation, got %v", err)
+					}
+				} else if err != nil || report.Total != 32.5 || report.ByCategory["food"] != 25.5 || report.ByCategory["bus"] != 7 {
+					t.Fatalf("report=%+v err=%v", report, err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("report did not finish")
+			}
+		})
 	}
 }

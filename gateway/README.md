@@ -79,6 +79,24 @@ Successfully connected to Redis
 
 Сервер слушает `http://localhost:8080`. Если порт занят, освободите его или измените адрес в `main.go`.
 
+
+## Таймауты запросов
+
+Gateway ограничивает обработку каждого запроса двумя секундами (`2s`). Чтобы изменить лимит, задайте положительную длительность в `REQUEST_TIMEOUT` перед запуском Gateway. Например, в PowerShell из каталога `gateway`:
+
+```powershell
+$env:REQUEST_TIMEOUT = "50ms"
+go run .
+```
+
+После проверки остановите сервер, выполните `Remove-Item Env:REQUEST_TIMEOUT` и запустите его снова. При отмене контекста или превышении лимита API возвращает **504 Gateway Timeout** с JSON:
+
+```json
+{"error":"request timed out or canceled"}
+```
+
+Если клиент уже закрыл соединение, он не получит ответ. Отмена передаётся в Ledger и SQL-запросы. Для проверки используйте период без записи в кэше. Быстрый запрос может успеть даже за 50 мс. При расчёте дольше 400 мс в логе появляется `report: calculating`, а при отмене расчёта — `canceled via ctx.Done` и `heartbeat stopped`.
+
 ## API
 
 Все ответы API — JSON с заголовком `Content-Type: application/json; charset=utf-8`, кроме `GET /ping`, который возвращает простой текст `pong`.
@@ -92,7 +110,7 @@ Successfully connected to Redis
 | `GET` | `/api/budgets` | Список бюджетов | `200 OK` |
 | `GET` | `/api/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD` | Сводка трат за период | `200 OK` |
 
-`from` и `to` обязательны, даты включительно, формат `YYYY-MM-DD`.
+`from` и `to` обязательны, даты включительно, from ≤ to, формат `YYYY-MM-DD`.
 
 ### Формат ошибок
 
@@ -104,6 +122,7 @@ Successfully connected to Redis
 |--------|-----------------|
 | `400 Bad Request` | некорректный JSON, неверный формат даты, не пройдена валидация, отсутствует `from`/`to` |
 | `409 Conflict` | транзакция превышает бюджет категории (`{"error":"budget exceeded"}`) |
+| `504 Gateway Timeout` | отмена запроса или превышение таймаута |
 | `500 Internal Server Error` | ошибка PostgreSQL/Redis или другая внутренняя ошибка |
 
 ## Примеры cURL
@@ -201,18 +220,14 @@ curl -sS "http://localhost:8080/api/reports/summary?from=2026-01-01&to=2026-12-3
 Как убедиться, что это кэш:
 
 ```bash
-# ключ появился после первого запроса
 docker exec cashapp-redis redis-cli --scan --pattern 'report:summary:*'
 
-# TTL сразу после первого запроса — около 30 секунд
 docker exec cashapp-redis redis-cli TTL "report:summary:2026-01-01:2026-12-31"
 
 sleep 2
 
-# повторный запрос должен попасть в кэш
 curl -sS "http://localhost:8080/api/reports/summary?from=2026-01-01&to=2026-12-31"
 
-# TTL уменьшился (например, 28), а не сбросился на 30
 docker exec cashapp-redis redis-cli TTL "report:summary:2026-01-01:2026-12-31"
 ```
 
@@ -234,4 +249,4 @@ docker exec cashapp-redis redis-cli DEL "report:summary:2026-01-01:2026-12-31"
 curl -sS -i "http://localhost:8080/api/reports/summary?from=2026-01-01"
 ```
 
-Вернётся `400 Bad Request` с сообщением парсера даты в поле `error`, потому что параметр `to` отсутствует.
+Вернётся `400 Bad Request` с описанием ошибки параметра в поле `error`, потому что параметр `to` отсутствует.

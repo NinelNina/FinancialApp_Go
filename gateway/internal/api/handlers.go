@@ -42,7 +42,7 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeServiceError(w, err)
 		return
 	}
 
@@ -52,7 +52,7 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) ListTransactions(w http.ResponseWriter, r *http.Request) {
 	txs, err := h.svc.ListTransactions(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeServiceError(w, err)
 		return
 	}
 
@@ -74,12 +74,11 @@ func (h *Handler) CreateBudget(w http.ResponseWriter, r *http.Request) {
 
 	budget := ToBudget(req)
 	if err := h.svc.SetBudget(r.Context(), budget); err != nil {
-		var validationErr service.ValidationError
-		if errors.As(err, &validationErr) {
+		if _, ok := errors.AsType[service.ValidationError](err); ok {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeServiceError(w, err)
 		return
 	}
 
@@ -89,7 +88,7 @@ func (h *Handler) CreateBudget(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) ListBudgets(w http.ResponseWriter, r *http.Request) {
 	budgets, err := h.svc.ListBudgets(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeServiceError(w, err)
 		return
 	}
 
@@ -105,18 +104,24 @@ func (h *Handler) GetReportSummary(w http.ResponseWriter, r *http.Request) {
 	from := r.URL.Query().Get("from")
 	to := r.URL.Query().Get("to")
 
-	if _, err := time.Parse("2006-01-02", from); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	start, err := time.Parse(time.DateOnly, from)
+	if err != nil || start.Year() == 0 {
+		writeError(w, http.StatusBadRequest, "from must be a valid date (YYYY-MM-DD)")
 		return
 	}
-	if _, err := time.Parse("2006-01-02", to); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	end, err := time.Parse(time.DateOnly, to)
+	if err != nil || end.Year() == 0 {
+		writeError(w, http.StatusBadRequest, "to must be a valid date (YYYY-MM-DD)")
+		return
+	}
+	if end.Before(start) {
+		writeError(w, http.StatusBadRequest, "to must be on or after from")
 		return
 	}
 
 	summary, err := h.svc.GetReportSummary(r.Context(), from, to)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeServiceError(w, err)
 		return
 	}
 

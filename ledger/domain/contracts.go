@@ -22,7 +22,8 @@ type ExpenseRepository interface {
 	Add(ctx context.Context, transaction Transaction) (Transaction, error)
 	List(ctx context.Context) ([]Transaction, error)
 	SumByCategory(ctx context.Context, category string) (float64, error)
-	SumByCategoryBetween(ctx context.Context, from, to string) (map[string]float64, error)
+	CategoriesBetween(ctx context.Context, from, to string) ([]string, error)
+	SumByCategoryBetween(ctx context.Context, category, from, to string) (float64, error)
 }
 
 type ReportCache interface {

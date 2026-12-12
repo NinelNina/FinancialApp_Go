@@ -63,27 +63,28 @@ func (r *ExpenseRepository) SumByCategory(ctx context.Context, category string) 
 	return sum, nil
 }
 
-func (r *ExpenseRepository) SumByCategoryBetween(ctx context.Context, from, to string) (map[string]float64, error) {
-	rows, err := r.db.QueryContext(ctx,
-		"SELECT category, COALESCE(SUM(amount), 0) "+
-			"FROM expenses WHERE date >= $1 AND date <= $2 GROUP BY category",
-		from, to)
+func (r *ExpenseRepository) CategoriesBetween(ctx context.Context, from, to string) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT DISTINCT category FROM expenses WHERE date BETWEEN $1 AND $2 ORDER BY category", from, to)
 	if err != nil {
-		return nil, fmt.Errorf("sum expenses by period: %w", err)
+		return nil, fmt.Errorf("list categories: %w", err)
 	}
 	defer rows.Close()
-
-	sums := make(map[string]float64)
+	var categories []string
 	for rows.Next() {
 		var category string
-		var sum float64
-		if err := rows.Scan(&category, &sum); err != nil {
-			return nil, fmt.Errorf("scan category sum: %w", err)
+		if err := rows.Scan(&category); err != nil {
+			return nil, fmt.Errorf("scan category: %w", err)
 		}
-		sums[category] = sum
+		categories = append(categories, category)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate category sums: %w", err)
+	return categories, rows.Err()
+}
+
+func (r *ExpenseRepository) SumByCategoryBetween(ctx context.Context, category, from, to string) (float64, error) {
+	var sum float64
+	err := r.db.QueryRowContext(ctx, "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE category = $1 AND date BETWEEN $2 AND $3", category, from, to).Scan(&sum)
+	if err != nil {
+		return 0, fmt.Errorf("sum category expenses: %w", err)
 	}
-	return sums, nil
+	return sum, nil
 }

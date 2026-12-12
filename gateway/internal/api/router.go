@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"ledger/service"
 	"net/http"
+	"time"
 )
 
 func pingHandler(w http.ResponseWriter, r *http.Request) {
@@ -11,6 +12,10 @@ func pingHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func NewRouter(svc service.Service) http.Handler {
+	return NewRouterWithTimeout(svc, DefaultTimeout)
+}
+
+func NewRouterWithTimeout(svc service.Service, timeout time.Duration) http.Handler {
 	h := NewHandler(svc)
 
 	mux := http.NewServeMux()
@@ -21,5 +26,5 @@ func NewRouter(svc service.Service) http.Handler {
 	mux.HandleFunc("GET /api/budgets", h.ListBudgets)
 	mux.HandleFunc("GET /api/reports/summary", h.GetReportSummary)
 
-	return Logging(mux)
+	return Logging(Timeout(mux, timeout))
 }
