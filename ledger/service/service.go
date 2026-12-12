@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"ledger/domain"
 	"log"
 	"sync"
@@ -22,6 +23,7 @@ type (
 var ErrBudgetExceeded = domain.ErrBudgetExceeded
 
 type Service interface {
+	ImportTransactions(ctx context.Context, items []ImportItem, workers int) (ImportSummary, error)
 	SetBudget(ctx context.Context, budget Budget) error
 	ListBudgets(ctx context.Context) ([]Budget, error)
 	AddTransaction(ctx context.Context, transaction Transaction) (Transaction, error)
@@ -30,18 +32,35 @@ type Service interface {
 }
 
 type service struct {
-	budgets  domain.BudgetRepository
-	expenses domain.ExpenseRepository
-	cache    domain.ReportCache
+	seed          maphash.Seed
+	categoryLocks [256]chan struct{}
+	budgets       domain.BudgetRepository
+	expenses      domain.ExpenseRepository
+	cache         domain.ReportCache
 }
 
 var _ Service = (*service)(nil)
 
 func New(budgets domain.BudgetRepository, expenses domain.ExpenseRepository, cache domain.ReportCache) Service {
-	return &service{
+	s := &service{
+		seed:     maphash.MakeSeed(),
 		budgets:  budgets,
 		expenses: expenses,
 		cache:    cache,
+	}
+	for i := range s.categoryLocks {
+		s.categoryLocks[i] = make(chan struct{}, 1)
+	}
+	return s
+}
+
+func (s *service) lockCategory(ctx context.Context, category string) (func(), error) {
+	lock := s.categoryLocks[maphash.String(s.seed, category)%uint64(len(s.categoryLocks))]
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 
@@ -49,6 +68,11 @@ func (s *service) SetBudget(ctx context.Context, budget Budget) error {
 	if err := budget.Validate(); err != nil {
 		return err
 	}
+	unlock, err := s.lockCategory(ctx, budget.Category)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return s.budgets.Upsert(ctx, budget)
 }
 
@@ -61,6 +85,11 @@ func (s *service) AddTransaction(ctx context.Context, transaction Transaction) (
 		return Transaction{}, err
 	}
 
+	unlock, err := s.lockCategory(ctx, transaction.Category)
+	if err != nil {
+		return Transaction{}, err
+	}
+	defer unlock()
 	budget, err := s.budgets.GetByCategory(ctx, transaction.Category)
 	switch {
 	case err == nil:

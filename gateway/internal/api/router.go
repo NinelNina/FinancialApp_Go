@@ -21,6 +21,7 @@ func NewRouterWithTimeout(svc service.Service, timeout time.Duration) http.Handl
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ping", pingHandler)
 	mux.HandleFunc("POST /api/transactions", h.CreateTransaction)
+	mux.HandleFunc("POST /api/transactions/bulk", h.ImportTransactions)
 	mux.HandleFunc("GET /api/transactions", h.ListTransactions)
 	mux.HandleFunc("POST /api/budgets", h.CreateBudget)
 	mux.HandleFunc("GET /api/budgets", h.ListBudgets)

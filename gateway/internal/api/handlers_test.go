@@ -22,6 +22,10 @@ func newFakeService() *fakeService {
 	return &fakeService{budgets: make(map[string]service.Budget)}
 }
 
+func (*fakeService) ImportTransactions(context.Context, []service.ImportItem, int) (service.ImportSummary, error) {
+	panic("unexpected bulk import in fakeService")
+}
+
 func (s *fakeService) SetBudget(_ context.Context, budget service.Budget) error {
 	if err := budget.Validate(); err != nil {
 		return err

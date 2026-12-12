@@ -105,6 +105,7 @@ go run .
 |-------|------|----------|----------------|
 | `GET` | `/ping` | Проверка живости | `200 OK`, текст `pong` |
 | `POST` | `/api/transactions` | Создать транзакцию | `201 Created` |
+| `POST` | `/api/transactions/bulk?workers=4` | [Импорт массива транзакций](../README.md#пакетный-импорт-транзакций) | `200 OK` со сводкой |
 | `GET` | `/api/transactions` | Список транзакций | `200 OK` |
 | `POST` | `/api/budgets` | Создать или обновить бюджет | `201 Created` |
 | `GET` | `/api/budgets` | Список бюджетов | `200 OK` |
