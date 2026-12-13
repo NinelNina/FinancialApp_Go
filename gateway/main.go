@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"gateway/internal/api"
-	"ledger/app"
+	pb "gateway/ledger/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
+	"google.golang.org/grpc/credentials/insecure"
 	"log"
 	"net/http"
 	"os"
@@ -19,16 +22,26 @@ func main() {
 		}
 		timeout = parsed
 	}
-	svc, closeFn, err := app.New(context.Background())
-	if err != nil {
-		log.Fatalf("Failed to initialize Ledger: %v", err)
+	addr := os.Getenv("LEDGER_ADDR")
+	if addr == "" {
+		addr = "localhost:50051"
 	}
-	defer func() {
-		if err := closeFn(); err != nil {
-			log.Printf("Failed to close Ledger resources: %v", err)
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	conn.Connect()
+	for state := conn.GetState(); state != connectivity.Ready; state = conn.GetState() {
+		if !conn.WaitForStateChange(ctx, state) {
+			log.Fatalf("Cannot connect to Ledger at %s: %v", addr, ctx.Err())
 		}
-	}()
-
+	}
+	cancel()
+	log.Printf("Connected to Ledger at %s", addr)
+	svc := pb.NewLedgerServiceClient(conn)
 	log.Println("Gateway listening on :8080")
 	if err := http.ListenAndServe(":8080", api.NewRouterWithTimeout(svc, timeout)); err != nil {
 		log.Printf("Gateway stopped: %v", err)

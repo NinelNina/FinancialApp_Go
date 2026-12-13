@@ -3,97 +3,45 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"ledger/service"
+	pb "gateway/ledger/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"net/http"
 	"net/http/httptest"
-	"sort"
+
 	"strings"
 	"testing"
 	"time"
 )
 
 type fakeService struct {
-	budgets      map[string]service.Budget
-	transactions []service.Transaction
-	nextID       int
+	pb.LedgerServiceClient
+	budgets      []*pb.Budget
+	transactions []*pb.Transaction
 }
 
-func newFakeService() *fakeService {
-	return &fakeService{budgets: make(map[string]service.Budget)}
+func newFakeService() *fakeService { return &fakeService{} }
+func (s *fakeService) SetBudget(_ context.Context, r *pb.CreateBudgetRequest, _ ...grpc.CallOption) (*pb.Budget, error) {
+	if r.Budget.Limit <= 0 {
+		return nil, status.Error(codes.InvalidArgument, "invalid limit")
+	}
+	s.budgets = append(s.budgets, r.Budget)
+	return r.Budget, nil
 }
-
-func (*fakeService) ImportTransactions(context.Context, []service.ImportItem, int) (service.ImportSummary, error) {
-	panic("unexpected bulk import in fakeService")
+func (s *fakeService) ListBudgets(context.Context, *emptypb.Empty, ...grpc.CallOption) (*pb.ListBudgetsResponse, error) {
+	return &pb.ListBudgetsResponse{Budgets: s.budgets}, nil
 }
-
-func (s *fakeService) SetBudget(_ context.Context, budget service.Budget) error {
-	if err := budget.Validate(); err != nil {
-		return err
+func (s *fakeService) AddTransaction(_ context.Context, r *pb.CreateTransactionRequest, _ ...grpc.CallOption) (*pb.Transaction, error) {
+	if len(s.transactions) > 0 {
+		return nil, status.Error(codes.FailedPrecondition, "budget exceeded")
 	}
-	s.budgets[budget.Category] = budget
-	return nil
+	s.transactions = append(s.transactions, r.Transaction)
+	return r.Transaction, nil
 }
-
-func (s *fakeService) ListBudgets(_ context.Context) ([]service.Budget, error) {
-	budgets := make([]service.Budget, 0, len(s.budgets))
-	for _, budget := range s.budgets {
-		budgets = append(budgets, budget)
-	}
-	sort.Slice(budgets, func(i, j int) bool { return budgets[i].Category < budgets[j].Category })
-	return budgets, nil
-}
-
-func (s *fakeService) AddTransaction(_ context.Context, transaction service.Transaction) (service.Transaction, error) {
-	if err := transaction.Validate(); err != nil {
-		return service.Transaction{}, err
-	}
-	if budget, ok := s.budgets[transaction.Category]; ok {
-		var spent float64
-		for _, existing := range s.transactions {
-			if existing.Category == transaction.Category {
-				spent += existing.Amount
-			}
-		}
-		if spent+transaction.Amount > budget.Limit {
-			return service.Transaction{}, service.ErrBudgetExceeded
-		}
-	}
-
-	s.nextID++
-	transaction.ID = s.nextID
-	s.transactions = append(s.transactions, transaction)
-	return transaction, nil
-}
-
-func (s *fakeService) ListTransactions(_ context.Context) ([]service.Transaction, error) {
-	result := make([]service.Transaction, len(s.transactions))
-	copy(result, s.transactions)
-	return result, nil
-}
-
-func (s *fakeService) GetReportSummary(_ context.Context, from, to string) (service.ReportSummary, error) {
-	fromDate, err := time.Parse("2006-01-02", from)
-	if err != nil {
-		return service.ReportSummary{}, err
-	}
-	toDate, err := time.Parse("2006-01-02", to)
-	if err != nil {
-		return service.ReportSummary{}, err
-	}
-
-	summary := service.ReportSummary{
-		From:       from,
-		To:         to,
-		ByCategory: make(map[string]float64),
-	}
-	for _, transaction := range s.transactions {
-		if transaction.Date.Before(fromDate) || transaction.Date.After(toDate) {
-			continue
-		}
-		summary.ByCategory[transaction.Category] += transaction.Amount
-		summary.Total += transaction.Amount
-	}
-	return summary, nil
+func (s *fakeService) ListTransactions(context.Context, *emptypb.Empty, ...grpc.CallOption) (*pb.ListTransactionsResponse, error) {
+	return &pb.ListTransactionsResponse{Transactions: s.transactions}, nil
 }
 
 func TestBudgetsAPI(t *testing.T) {
@@ -279,7 +227,7 @@ func TestTransactionsAPI(t *testing.T) {
 	})
 }
 
-func doRequest(t *testing.T, svc service.Service, method, path, body string) *httptest.ResponseRecorder {
+func doRequest(t *testing.T, svc pb.LedgerServiceClient, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -294,7 +242,7 @@ func checkContentType(t *testing.T, rec *httptest.ResponseRecorder) {
 	}
 }
 
-var _ service.Service = (*fakeService)(nil)
+var _ pb.LedgerServiceClient = (*fakeService)(nil)
 
 func TestSummaryDates(t *testing.T) {
 	for _, query := range []string{"", "from=2026-01-01", "from=2026-02-30&to=2026-03-01", "from=2026-02-01&to=2026-01-31"} {
@@ -310,10 +258,10 @@ type waitingService struct {
 	stopped chan struct{}
 }
 
-func (s *waitingService) GetReportSummary(ctx context.Context, from, to string) (service.ReportSummary, error) {
+func (s *waitingService) GetReportSummary(ctx context.Context, _ *pb.ReportSummaryRequest, _ ...grpc.CallOption) (*pb.ReportSummaryResponse, error) {
 	defer close(s.stopped)
 	<-ctx.Done()
-	return service.ReportSummary{}, ctx.Err()
+	return nil, status.FromContextError(ctx.Err()).Err()
 }
 
 func TestSummaryTimeout(t *testing.T) {
@@ -329,5 +277,19 @@ func TestSummaryTimeout(t *testing.T) {
 	case <-svc.stopped:
 	case <-time.After(time.Second):
 		t.Fatal("service did not stop")
+	}
+}
+
+func TestGRPCStatusMapping(t *testing.T) {
+	for code, want := range map[codes.Code]int{
+		codes.InvalidArgument: 400, codes.FailedPrecondition: 409, codes.Aborted: 409,
+		codes.Canceled: 504, codes.DeadlineExceeded: 504, codes.Internal: 500, codes.Unavailable: 500,
+	} {
+		rec := httptest.NewRecorder()
+		writeServiceError(rec, status.Error(code, "detail"))
+		checkContentType(t, rec)
+		if rec.Code != want || (want == 500 && strings.Contains(rec.Body.String(), "detail")) {
+			t.Errorf("%s: %d %s", code, rec.Code, rec.Body)
+		}
 	}
 }

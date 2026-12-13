@@ -3,7 +3,8 @@ package api
 import (
 	"bytes"
 	"context"
-	"errors"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"log"
 	"maps"
 	"net/http"
@@ -73,9 +74,14 @@ func writeTimeout(w http.ResponseWriter) {
 }
 
 func writeServiceError(w http.ResponseWriter, err error) {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	switch status.Code(err) {
+	case codes.InvalidArgument:
+		writeError(w, http.StatusBadRequest, status.Convert(err).Message())
+	case codes.FailedPrecondition, codes.Aborted:
+		writeError(w, http.StatusConflict, status.Convert(err).Message())
+	case codes.DeadlineExceeded, codes.Canceled:
 		writeTimeout(w)
-		return
+	default:
+		writeError(w, http.StatusInternalServerError, "internal server error")
 	}
-	writeError(w, http.StatusInternalServerError, "internal server error")
 }

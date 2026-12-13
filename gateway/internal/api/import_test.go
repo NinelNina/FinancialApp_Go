@@ -2,32 +2,31 @@ package api
 
 import (
 	"context"
-	"ledger/domain"
-	"ledger/service"
+	pb "gateway/ledger/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 )
 
-type importBudgets struct{ domain.BudgetRepository }
-
-func (importBudgets) GetByCategory(context.Context, string) (domain.Budget, error) {
-	return domain.Budget{}, domain.ErrNotFound
-}
-
-type importExpenses struct{ domain.ExpenseRepository }
-
-func (importExpenses) Add(ctx context.Context, tx domain.Transaction) (domain.Transaction, error) {
-	if tx.Category == "slow" {
-		<-ctx.Done()
-		return domain.Transaction{}, ctx.Err()
+func (s *fakeService) ImportTransactions(ctx context.Context, r *pb.ImportRequest, _ ...grpc.CallOption) (*pb.ImportResponse, error) {
+	if len(r.Items) == 0 {
+		return &pb.ImportResponse{}, nil
 	}
-	return tx, nil
+	if r.Items[0].Transaction.Category == "slow" {
+		<-ctx.Done()
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+	if r.Workers != 2 || len(r.Items) != 3 || r.Items[1].Transaction.Date != "bad" {
+		return nil, context.Canceled
+	}
+	return &pb.ImportResponse{Accepted: 1, Rejected: 2, Errors: []*pb.ImportError{{Index: 1, Error: "date must be a valid date (YYYY-MM-DD)"}, {Index: 2, Error: "amount must be greater than zero"}}}, nil
 }
 
 func TestImportAPI(t *testing.T) {
-	svc := service.New(importBudgets{}, importExpenses{}, nil)
+	svc := newFakeService()
 	const path = "/api/transactions/bulk"
 	for _, tc := range []struct {
 		query, body string

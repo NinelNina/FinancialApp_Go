@@ -1,86 +1,8 @@
 # Gateway
 
-[Запуск в Docker Compose и переход со старого сервиса postgres](../README.md#быстрый-старт-в-docker-compose)
+[Запуск Docker Compose и генерация gRPC](../README.md)
 
-`gateway` — HTTP-слой приложения на `:8080`. Он принимает REST-запросы, валидирует DTO и вызывает методы `service.Service` из модуля `ledger`.
-
-## Что изменилось
-
-Прежние HTTP-эндпойнты сохранены:
-
-* `POST /api/transactions`, `GET /api/transactions`;
-* `POST /api/budgets`, `GET /api/budgets`.
-
-Дополнительно есть `GET /api/reports/summary`.
-
-Gateway по-прежнему не хранит данные сам, но теперь не вызывает пакетные функции Ledger напрямую. На старте он получает готовый `service.Service` из фабрики `app.New(ctx)` и передаёт его в `api.NewRouter`. Обработчики зависят только от интерфейса сервиса и не импортируют `database/sql`, `pgx` или пакеты репозиториев. Данные хранятся в **PostgreSQL**, а сводный отчёт `GET /api/reports/summary` кэшируется в **Redis** на 30 секунд.
-
-## Инициализация
-
-```go
-svc, closeFn, err := app.New(context.Background())
-if err != nil {
-	log.Fatalf("Failed to initialize Ledger: %v", err)
-}
-defer closeFn()
-
-http.ListenAndServe(":8080", api.NewRouter(svc))
-```
-
-`app.New` читает переменные окружения, открывает PostgreSQL, проверяет соединение через `PingContext(ctx)`, создаёт клиент Redis, собирает репозитории и сервис. Миграции фабрика не выполняет — их нужно применить заранее через Goose.
-
-## Подготовка инфраструктуры
-
-Нужны PostgreSQL и Redis. Из корня репозитория:
-
-```bash
-docker compose up -d --wait db redis
-```
-
-Docker Compose создаёт базу `cashapp` автоматически. Если вы используете локальный PostgreSQL, создайте базу по инструкции из [../ledger/README.md](../ledger/README.md).
-
-Примените миграции Goose (подробнее — в [../ledger/README.md](../ledger/README.md)):
-
-```bash
-export DATABASE_URL="postgres://postgres:postgres@localhost:5432/cashapp?sslmode=disable"
-goose -dir ledger/migrations postgres "$DATABASE_URL" up
-```
-
-Gateway не читает `.env`, поэтому переменные окружения нужно экспортировать в оболочке, из которой запускается сервер:
-
-```bash
-export DATABASE_URL="postgres://postgres:postgres@localhost:5432/cashapp?sslmode=disable"
-export REDIS_ADDR="localhost:6379"
-export REDIS_DB=0
-export REDIS_PASSWORD=""
-```
-
-| Переменная | Пример | Назначение |
-|------------|--------|------------|
-| `DATABASE_URL` | `postgres://postgres:postgres@localhost:5432/cashapp?sslmode=disable` | подключение к PostgreSQL |
-| `REDIS_ADDR` | `localhost:6379` | адрес Redis |
-| `REDIS_DB` | `0` | номер логической БД Redis |
-| `REDIS_PASSWORD` | `` (пусто) | пароль Redis, если включён |
-
-Если `DATABASE_URL` не задана, Ledger использует fallback-переменные `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, `DB_NAME` (по умолчанию `localhost:5432`, `postgres/postgres`, база `cashapp`).
-
-## Запуск
-
-```bash
-cd gateway
-go run .
-```
-
-Ожидаемый вывод:
-
-```text
-Successfully connected to PostgreSQL
-Successfully connected to Redis
-2026/12/07 15:54:29 Gateway listening on :8080
-```
-
-Сервер слушает `http://localhost:8080`. Если порт занят, освободите его или измените адрес в `main.go`.
-
+Gateway подключается к Ledger через `LEDGER_ADDR` (локально `localhost:50051`, в Compose `ledger:50051`). После подключения запускает HTTP-сервер на порту 8080. Для локального запуска после старта Ledger выполните `go run ./gateway` из корня проекта. Все методы API передают контекст HTTP-запроса в gRPC.
 
 ## Таймауты запросов
 

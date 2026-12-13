@@ -1,8 +1,7 @@
 package api
 
 import (
-	"ledger/service"
-	"time"
+	pb "gateway/ledger/v1"
 )
 
 type CreateTransactionRequest struct {
@@ -37,49 +36,22 @@ type ReportSummaryResponse struct {
 	ByCategory map[string]float64 `json:"by_category"`
 }
 
-func ToTransaction(tReq CreateTransactionRequest) (service.Transaction, error) {
-	parsedDate, err := time.Parse("2006-01-02", tReq.Date)
-	if err != nil {
-		return service.Transaction{}, err
-	}
-
-	return service.Transaction{
-		Category:    tReq.Category,
-		Amount:      tReq.Amount,
-		Description: tReq.Description,
-		Date:        parsedDate,
-	}, nil
+func ToTransaction(t CreateTransactionRequest) *pb.Transaction {
+	return &pb.Transaction{Amount: t.Amount, Category: t.Category, Description: t.Description, Date: t.Date}
+}
+func FromTransaction(t *pb.Transaction) TransactionResponse {
+	return TransactionResponse{ID: int(t.Id), Amount: t.Amount, Category: t.Category, Description: t.Description, Date: t.Date}
+}
+func FromBudget(b *pb.Budget) BudgetResponse {
+	return BudgetResponse{Category: b.Category, Limit: b.Limit}
 }
 
-func FromTransaction(t service.Transaction) TransactionResponse {
-	return TransactionResponse{
-		ID:          t.ID,
-		Amount:      t.Amount,
-		Category:    t.Category,
-		Description: t.Description,
-		Date:        t.Date.Format("2006-01-02"),
-	}
+type ImportError struct {
+	Index int32  `json:"index"`
+	Error string `json:"error"`
 }
-
-func ToBudget(bReq CreateBudgetRequest) service.Budget {
-	return service.Budget{
-		Category: bReq.Category,
-		Limit:    bReq.Limit,
-	}
-}
-
-func FromBudget(b service.Budget) BudgetResponse {
-	return BudgetResponse{
-		Category: b.Category,
-		Limit:    b.Limit,
-	}
-}
-
-func FromReportSummary(s service.ReportSummary) ReportSummaryResponse {
-	return ReportSummaryResponse{
-		From:       s.From,
-		To:         s.To,
-		Total:      s.Total,
-		ByCategory: s.ByCategory,
-	}
+type ImportResponse struct {
+	Accepted int64         `json:"accepted"`
+	Rejected int64         `json:"rejected"`
+	Errors   []ImportError `json:"errors"`
 }

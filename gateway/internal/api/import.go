@@ -2,18 +2,20 @@ package api
 
 import (
 	"encoding/json"
+	pb "gateway/ledger/v1"
 	"io"
-	"ledger/service"
 	"net/http"
 	"strconv"
 )
 
+const maxWorkers = 32
+
 func (h *Handler) ImportTransactions(w http.ResponseWriter, r *http.Request) {
-	workers := service.DefaultWorkers
+	workers := 4
 	if values, ok := r.URL.Query()["workers"]; ok {
 		n, err := strconv.Atoi(values[0])
-		if len(values) != 1 || err != nil || n < 1 || n > service.MaxWorkers {
-			writeError(w, 400, "workers must be an integer between 1 and "+strconv.Itoa(service.MaxWorkers))
+		if len(values) != 1 || err != nil || n < 1 || n > maxWorkers {
+			writeError(w, 400, "workers must be an integer between 1 and "+strconv.Itoa(maxWorkers))
 			return
 		}
 		workers = n
@@ -24,28 +26,26 @@ func (h *Handler) ImportTransactions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "expected a JSON array of transactions")
 		return
 	}
-	items := make([]service.ImportItem, len(rows))
+	items := make([]*pb.CreateTransactionRequest, len(rows))
 	for i, row := range rows {
 		if r.Context().Err() != nil {
 			writeTimeout(w)
 			return
 		}
+		items[i] = &pb.CreateTransactionRequest{}
 		var req *CreateTransactionRequest
-		if err := json.Unmarshal(row, &req); err != nil || req == nil {
-			items[i].ParseError = service.ValidationError{Message: "invalid transaction object"}
-			continue
+		if err := json.Unmarshal(row, &req); err == nil && req != nil {
+			items[i].Transaction = ToTransaction(*req)
 		}
-		tx, err := ToTransaction(*req)
-		if err != nil {
-			items[i].ParseError = service.ValidationError{Message: "date must be a valid date (YYYY-MM-DD)"}
-			continue
-		}
-		items[i].Transaction = tx
 	}
-	summary, err := h.svc.ImportTransactions(r.Context(), items, workers)
+	summary, err := h.svc.ImportTransactions(r.Context(), &pb.ImportRequest{Items: items, Workers: int32(workers)})
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, summary)
+	resp := ImportResponse{Accepted: summary.Accepted, Rejected: summary.Rejected, Errors: make([]ImportError, 0, len(summary.Errors))}
+	for _, e := range summary.Errors {
+		resp.Errors = append(resp.Errors, ImportError{Index: e.Index, Error: e.Error})
+	}
+	writeJSON(w, http.StatusOK, resp)
 }

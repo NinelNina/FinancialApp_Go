@@ -1,142 +1,61 @@
-# FinancialApp — Ledger & Gateway
+# FinancialApp
 
-Учебный проект на Go из двух модулей в одном репозитории:
-
-* **Gateway** — HTTP-сервер (REST API) на `:8080`. Принимает клиентские запросы и вызывает методы сервиса Ledger.
-* **Ledger** — доменная логика, сервисный слой, репозитории PostgreSQL/Redis и фабрика сборки. Данные хранятся в **PostgreSQL**, отчёты кэшируются в **Redis**.
-
-## Слои Ledger
-
-| Слой | Пакет | Ответственность |
-|------|-------|-----------------|
-| Домен | `ledger/domain` | Сущности `Budget` и `Transaction`, их валидация, ошибки и интерфейсы репозиториев/кэша |
-| Сервис | `ledger/service` | Интерфейс `Service`, бизнес-правило бюджета, кэширование отчётов |
-| Репозитории | `ledger/internal/repository/pg`, `ledger/internal/repository/rediscache` | SQL-запросы к PostgreSQL и работа с Redis |
-| Сборка | `ledger/app` | Чтение env, подключение к PostgreSQL/Redis, создание репозиториев и сервиса |
-| HTTP | `gateway/internal/api` | DTO, обработчики и маршруты; знает только интерфейс `service.Service` |
-
-Направление зависимостей:
-
-```text
-Gateway ──> service.Service <── app (фабрика)
-                │                  │
-                v                  v
-             domain <── repository/pg, repository/rediscache
-```
-
-* `domain` не зависит от репозиториев, Redis и HTTP.
-* `repository/*` реализует доменные интерфейсы и не знает про Gateway.
-* `service` зависит только от доменных интерфейсов, а не от PostgreSQL/Redis.
-* `app` — единственное место, где выбираются конкретные реализации.
-* Gateway импортирует только `ledger/app` (фабрику) и `ledger/service` (интерфейс и типы), но не `database/sql`, `pgx` или `repository/*`.
-
-## Структура проекта
-
-```text
-go_task2/
-├── go.work
-├── .dockerignore
-├── docker-compose.yml
-├── gateway/
-│   ├── Dockerfile
-│   ├── README.md
-│   ├── go.mod
-│   ├── main.go
-│   └── internal/api/
-│       ├── dto.go
-│       ├── handlers.go
-│       ├── handlers_test.go
-│       ├── middleware.go
-│       └── router.go
-├── ledger/
-│   ├── Dockerfile
-│   ├── README.md
-│   ├── go.mod
-│   ├── ledger_test.go
-│   ├── domain/
-│   │   ├── budget.go
-│   │   ├── transaction.go
-│   │   ├── errors.go
-│   │   └── contracts.go
-│   ├── service/
-│   │   └── service.go
-│   ├── internal/repository/
-│   │   ├── pg/
-│   │   │   ├── budget.go
-│   │   │   └── expense.go
-│   │   └── rediscache/
-│   │       └── report_cache.go
-│   ├── app/
-│   │   ├── app.go
-│   │   └── config.go
-│   ├── cmd/ledger/main.go
-│   └── migrations/
-│       └── 20261113151541_init_tables.sql
-├── .gitignore
-└── README.md
-```
-
-## Инициализация в Gateway
-
-Gateway не создаёт подключения к БД и не знает про репозитории. Он вызывает одну фабрику и получает готовый интерфейс сервиса:
-
-```go
-svc, closeFn, err := app.New(context.Background())
-if err != nil {
-	log.Fatalf("Failed to initialize Ledger: %v", err)
-}
-defer closeFn()
-
-http.ListenAndServe(":8080", api.NewRouter(svc))
-```
-
-`app.New`:
-
-1. читает `DATABASE_URL` (или fallback `DB_*`) и `REDIS_ADDR`/`REDIS_DB`/`REDIS_PASSWORD`;
-2. открывает `sql.DB` и делает `PingContext` с переданным `context.Context`;
-3. создаёт клиент Redis и проверяет соединение;
-4. собирает `pg.BudgetRepository`, `pg.ExpenseRepository` и `rediscache.ReportCache`;
-5. возвращает `service.Service`, функцию закрытия ресурсов и ошибку.
-
-Миграции внутри фабрики **не выполняются** — их применяют отдельно через Goose.
+Gateway принимает HTTP-запросы на порту 8080 и вызывает Ledger по gRPC. Ledger слушает порт 50051, проверяет бюджеты, сохраняет данные в PostgreSQL и кэширует сводки в Redis на 30 секунд. Проверка `/ping` выполняется в Gateway.
 
 ## Быстрый старт в Docker Compose
 
-Команды ниже выполняются в Bash из корня проекта. Для сборки Gateway нужны оба модуля и `go.work`. Ledger входит в бинарный файл Gateway как библиотека. Отдельный образ Ledger запускает проверку подключений и в Compose не используется.
+Нужны Docker Compose v2 с поддержкой `--wait`, GNU Make и Goose v3. При необходимости установите Goose через `go install github.com/pressly/goose/v3/cmd/goose@latest` и добавьте каталог бинарных файлов Go в PATH. Команды выполняются из корня проекта в Bash.
 
-### 1. Запустить PostgreSQL
-
-При переходе со старого Compose сначала остановите прежний контейнер командой `docker stop postgres_cashapp`, если он работает. Старый сервис `postgres` и новый `db` используют один том `postgres_data`. Не запускайте их одновременно.
+При переходе с версии, где сервис БД назывался `postgres`, остановите старый контейнер `docker stop postgres_cashapp`, если он работает. Он использует тот же том, что и `db`.
 
 ```bash
-docker compose up -d db
+cp .env.example .env
 docker compose up -d --wait db
+make migrate-up
+make compose-up
 docker compose ps
+docker compose logs ledger gateway
+curl -fsS http://localhost:8080/ping
+curl -fsS http://localhost:8080/api/transactions
 ```
 
-Дождитесь статуса `healthy`. Для новой базы Compose задаёт `POSTGRES_USER=postgres`, `POSTGRES_PASSWORD=postgres`, `POSTGRES_DB=cashapp`. Порты хоста задаются через `DB_HOST_PORT` (5432) и `REDIS_HOST_PORT` (6379).
+Первый запрос вернёт `pong`, второй на новой базе — `[]`. Миграции применяются с хоста до запуска приложений. Для поэтапного запуска после миграций используйте `docker compose up -d --build --wait ledger` и затем `docker compose up -d --build --wait gateway`. Redis запускается как зависимость Ledger. Порт gRPC доступен только в сети Compose.
 
-### 2. Применить миграции с хоста
+## Настройки
 
-Установите Goose командой `go install github.com/pressly/goose/v3/cmd/goose@latest`, если он ещё не установлен. При изменении порта укажите его в URL.
+Скопируйте [.env.example](.env.example) в `.env`. Значения переменных окружения имеют приоритет. При смене учётных данных обновите обе строки подключения. Используйте URL-кодирование специальных символов в DSN.
+
+| Переменная | Назначение |
+|---|---|
+| POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB | При создании нового тома задают пользователя, пароль и базу. По умолчанию postgres, postgres, cashapp |
+| DB_HOST_PORT, REDIS_HOST_PORT | Порты хоста 5432 и 6379, доступны на 127.0.0.1 |
+| DATABASE_URL | Goose с хоста подключается к localhost:5432. При смене порта обновите URL |
+| LEDGER_DATABASE_URL | Compose передаёт этот DSN процессу Ledger как DATABASE_URL с адресом db:5432 |
+| REDIS_ADDR, REDIS_DB | В Compose redis:6379 и база 0 |
+| LEDGER_PORT, LEDGER_ADDR | Ledger слушает 50051. Gateway использует ledger:50051. При смене порта обновите оба значения |
+| GATEWAY_PORT | Порт HTTP на хосте, по умолчанию 8080 |
+| REQUEST_TIMEOUT | Общий лимит HTTP-запроса и вызова gRPC, по умолчанию 2s |
+
+## Сборка и генерация gRPC
+
+Контракт [ledger.proto](proto/ledger/v1/ledger.proto) содержит шесть RPC, включая ImportTransactions. Сгенерированные файлы находятся в `gateway/ledger/v1` и `ledger/ledger/v1`. Каждый модуль собирается отдельно. После изменения контракта установите protoc с заголовками стандартных типов и выполните:
 
 ```bash
-export DATABASE_URL="postgres://postgres:postgres@localhost:5432/cashapp?sslmode=disable"
-goose -dir ledger/migrations postgres "$DATABASE_URL" up
-goose -dir ledger/migrations postgres "$DATABASE_URL" status
+go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
+go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
+export PATH="$(go env GOPATH)/bin:$PATH"
+make proto
+make build
+make test
 ```
 
-### 3. Собрать и запустить Gateway
+`make build` создаёт бинарные файлы в `out/`. Для запуска без контейнеров приложений поднимите `docker compose up -d --wait db redis`, примените миграции и запустите в разных терминалах из корня `go run ./ledger/cmd/ledger` и `go run ./gateway`. Локальные адреса по умолчанию — localhost:5432, localhost:6379 и localhost:50051. Gateway ждёт подключения к Ledger до 15 секунд. Для локального запуска не экспортируйте адреса контейнеров из .env.
 
-```bash
-docker compose build gateway
-docker compose up -d gateway
-docker compose ps
-```
+`make logs` показывает логи Gateway, Ledger и PostgreSQL. `make compose-down` останавливает стенд с сохранением томов. `make migrate-down` откатывает последнюю миграцию на работающей БД. Откат начальной миграции удаляет таблицы с данными.
 
-Compose автоматически запускает Redis и ждёт готовности обеих зависимостей. Внутри сети Gateway использует `DATABASE_URL=postgres://postgres:postgres@db:5432/cashapp?sslmode=disable` и `REDIS_ADDR=redis:6379`. Таймаут `REQUEST_TIMEOUT` по умолчанию равен `2s`. Проверка `/ping` выполняется каждые 5 секунд. Дождитесь статуса `healthy` у Gateway.
+## Проверка HTTP
 
-### 4. Проверить API
+Gateway переводит InvalidArgument в 400, FailedPrecondition и Aborted в 409, DeadlineExceeded и Canceled в 504. Остальные ошибки gRPC возвращают 500 без внутренних подробностей.
 
 ```bash
 docker compose exec gateway wget -qO- http://127.0.0.1:8080/ping
@@ -151,26 +70,6 @@ curl -fsS "$api/reports/summary?from=2026-01-01&to=2026-01-31"
 ```
 
 Обе проверки `/ping` возвращают `pong`. На пустой базе при первом запуске примера отчёт покажет `total` 125.
-
-### 5. Остановить сервисы
-
-`docker compose down` удаляет контейнеры и сеть, сохраняя тома PostgreSQL и Redis.
-
-### Отдельная сборка и запуск через Docker
-
-После миграций вместо шага 3 можно запустить Gateway вручную. В примере имя проекта Compose — `go_task2`. Если оно отличается, замените имя сети на своё из `docker network ls`. Порт 8080 должен быть свободен.
-
-```bash
-docker build -f gateway/Dockerfile -t cashapp-gateway:local .
-docker build -f ledger/Dockerfile -t cashapp-ledger:local .
-docker compose up -d --wait db redis
-docker run -d --rm --name cashapp-gateway --network go_task2_default -p 8080:8080 \
-  -e 'DATABASE_URL=postgres://postgres:postgres@db:5432/cashapp?sslmode=disable' \
-  -e REDIS_ADDR=redis:6379 cashapp-gateway:local
-curl -fsS http://localhost:8080/ping
-docker stop cashapp-gateway
-docker compose down
-```
 
 ## Сводка расходов
 
@@ -248,21 +147,23 @@ go run .
 
 Для проверки пакетного импорта с детектором гонок из корня проекта выполните `go test -race ./gateway/... ./ledger/...` с включённым CGO и установленным C-компилятором.
 
-Тесты домена, сервиса и HTTP-слоя используют fake-репозитории и fake-сервис, поэтому PostgreSQL и Redis для них не нужны:
+Тесты домена, сервиса и HTTP-слоя используют fake-репозитории и подмену gRPC-клиента, поэтому PostgreSQL и Redis для них не нужны:
 
 ```bash
-go test gateway/... ledger/...
+make test
 ```
 
 Проверяются валидация сущностей, правило превышения бюджета, коды ответов, `Content-Type` и формат ошибок.
 
 ## Документация по сервисам
 
+* [Развёртывание на виртуальной машине](gateway/README_DEPLOY.md) — команды для Ubuntu 24.04.
 * [gateway/README.md](gateway/README.md) — запуск, переменные окружения, таблица эндпойнтов, cURL-примеры и проверка кэша.
 * [ledger/README.md](ledger/README.md) — создание БД, миграции Goose, слои, настройка PostgreSQL/Redis и TTL кэша.
 
 ## Требования
 
+* **GNU Make** и **protoc** (для перегенерации).
 * **Go 1.27.1+** (модули объявлены с этой версией в `go.mod`).
 * **Docker** и Docker Compose — для PostgreSQL и Redis (или локально установленные PostgreSQL и Redis).
 * **Goose v3** — для миграций.

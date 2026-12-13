@@ -2,18 +2,18 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
-	"ledger/service"
+	pb "gateway/ledger/v1"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"log"
 	"net/http"
 	"time"
 )
 
 type Handler struct {
-	svc service.Service
+	svc pb.LedgerServiceClient
 }
 
-func NewHandler(svc service.Service) *Handler {
+func NewHandler(svc pb.LedgerServiceClient) *Handler {
 	return &Handler{svc: svc}
 }
 
@@ -25,23 +25,9 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := ToTransaction(req)
+	tx := ToTransaction(req)
+	created, err := h.svc.AddTransaction(r.Context(), &pb.CreateTransactionRequest{Transaction: tx})
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	created, err := h.svc.AddTransaction(r.Context(), tx)
-	if err != nil {
-		var validationErr service.ValidationError
-		if errors.As(err, &validationErr) {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		if errors.Is(err, service.ErrBudgetExceeded) {
-			writeError(w, http.StatusConflict, err.Error())
-			return
-		}
 		writeServiceError(w, err)
 		return
 	}
@@ -50,14 +36,14 @@ func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListTransactions(w http.ResponseWriter, r *http.Request) {
-	txs, err := h.svc.ListTransactions(r.Context())
+	list, err := h.svc.ListTransactions(r.Context(), &emptypb.Empty{})
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
 
-	resp := make([]TransactionResponse, 0, len(txs))
-	for _, tx := range txs {
+	resp := make([]TransactionResponse, 0, len(list.Transactions))
+	for _, tx := range list.Transactions {
 		resp = append(resp, FromTransaction(tx))
 	}
 
@@ -72,12 +58,8 @@ func (h *Handler) CreateBudget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	budget := ToBudget(req)
-	if err := h.svc.SetBudget(r.Context(), budget); err != nil {
-		if _, ok := errors.AsType[service.ValidationError](err); ok {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
+	budget, err := h.svc.SetBudget(r.Context(), &pb.CreateBudgetRequest{Budget: &pb.Budget{Category: req.Category, Limit: req.Limit}})
+	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
@@ -86,14 +68,14 @@ func (h *Handler) CreateBudget(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListBudgets(w http.ResponseWriter, r *http.Request) {
-	budgets, err := h.svc.ListBudgets(r.Context())
+	list, err := h.svc.ListBudgets(r.Context(), &emptypb.Empty{})
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
 
-	resp := make([]BudgetResponse, 0, len(budgets))
-	for _, budget := range budgets {
+	resp := make([]BudgetResponse, 0, len(list.Budgets))
+	for _, budget := range list.Budgets {
 		resp = append(resp, FromBudget(budget))
 	}
 
@@ -119,13 +101,16 @@ func (h *Handler) GetReportSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	summary, err := h.svc.GetReportSummary(r.Context(), from, to)
+	summary, err := h.svc.GetReportSummary(r.Context(), &pb.ReportSummaryRequest{From: from, To: to})
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, FromReportSummary(summary))
+	if summary.Totals == nil {
+		summary.Totals = map[string]float64{}
+	}
+	writeJSON(w, http.StatusOK, ReportSummaryResponse{From: from, To: to, Total: summary.Total, ByCategory: summary.Totals})
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {

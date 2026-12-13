@@ -2,7 +2,7 @@ package api
 
 import (
 	"fmt"
-	"ledger/service"
+	pb "gateway/ledger/v1"
 	"net/http"
 	"time"
 )
@@ -11,11 +11,11 @@ func pingHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "pong")
 }
 
-func NewRouter(svc service.Service) http.Handler {
+func NewRouter(svc pb.LedgerServiceClient) http.Handler {
 	return NewRouterWithTimeout(svc, DefaultTimeout)
 }
 
-func NewRouterWithTimeout(svc service.Service, timeout time.Duration) http.Handler {
+func NewRouterWithTimeout(svc pb.LedgerServiceClient, timeout time.Duration) http.Handler {
 	h := NewHandler(svc)
 
 	mux := http.NewServeMux()
