@@ -35,8 +35,10 @@ Gateway ──> service.Service <── app (фабрика)
 ```text
 go_task2/
 ├── go.work
+├── .dockerignore
 ├── docker-compose.yml
 ├── gateway/
+│   ├── Dockerfile
 │   ├── README.md
 │   ├── go.mod
 │   ├── main.go
@@ -47,6 +49,7 @@ go_task2/
 │       ├── middleware.go
 │       └── router.go
 ├── ledger/
+│   ├── Dockerfile
 │   ├── README.md
 │   ├── go.mod
 │   ├── ledger_test.go
@@ -97,27 +100,25 @@ http.ListenAndServe(":8080", api.NewRouter(svc))
 
 Миграции внутри фабрики **не выполняются** — их применяют отдельно через Goose.
 
-## Быстрый старт
+## Быстрый старт в Docker Compose
 
-### 1. Поднять PostgreSQL и Redis
+Команды ниже выполняются в Bash из корня проекта. Для сборки Gateway нужны оба модуля и `go.work`. Ledger входит в бинарный файл Gateway как библиотека. Отдельный образ Ledger запускает проверку подключений и в Compose не используется.
 
-Из корня репозитория:
+### 1. Запустить PostgreSQL
 
-```bash
-docker compose up -d postgres redis
-```
-
-Docker Compose создаёт базу `cashapp` (пользователь `postgres`, пароль `postgres`) и публикует порты `5432` и `6379`.
-
-### 2. Применить миграции
-
-Установите Goose, если его ещё нет:
+При переходе со старого Compose сначала остановите прежний контейнер командой `docker stop postgres_cashapp`, если он работает. Старый сервис `postgres` и новый `db` используют один том `postgres_data`. Не запускайте их одновременно.
 
 ```bash
-go install github.com/pressly/goose/v3/cmd/goose@latest
+docker compose up -d db
+docker compose up -d --wait db
+docker compose ps
 ```
 
-Затем из корня репозитория:
+Дождитесь статуса `healthy`. Для новой базы Compose задаёт `POSTGRES_USER=postgres`, `POSTGRES_PASSWORD=postgres`, `POSTGRES_DB=cashapp`. Порты хоста задаются через `DB_HOST_PORT` (5432) и `REDIS_HOST_PORT` (6379).
+
+### 2. Применить миграции с хоста
+
+Установите Goose командой `go install github.com/pressly/goose/v3/cmd/goose@latest`, если он ещё не установлен. При изменении порта укажите его в URL.
 
 ```bash
 export DATABASE_URL="postgres://postgres:postgres@localhost:5432/cashapp?sslmode=disable"
@@ -125,39 +126,51 @@ goose -dir ledger/migrations postgres "$DATABASE_URL" up
 goose -dir ledger/migrations postgres "$DATABASE_URL" status
 ```
 
-Миграция создаёт таблицы `budgets` и `expenses`. Подробнее — в [ledger/README.md](ledger/README.md).
-
-### 3. Запустить Gateway
+### 3. Собрать и запустить Gateway
 
 ```bash
-export DATABASE_URL="postgres://postgres:postgres@localhost:5432/cashapp?sslmode=disable"
-export REDIS_ADDR="localhost:6379"
-export REDIS_DB=0
-export REDIS_PASSWORD=""
-
-cd gateway
-go run .
+docker compose build gateway
+docker compose up -d gateway
+docker compose ps
 ```
 
-Ожидаемый вывод:
-
-```text
-Successfully connected to PostgreSQL
-Successfully connected to Redis
-2026/12/07 15:54:29 Gateway listening on :8080
-```
-
-> Gateway не читает файл `.env` — переменные должны быть заданы в окружении. Проверка `go run ./cmd/ledger` из каталога `ledger` умеет читать `ledger/.env`.
+Compose автоматически запускает Redis и ждёт готовности обеих зависимостей. Внутри сети Gateway использует `DATABASE_URL=postgres://postgres:postgres@db:5432/cashapp?sslmode=disable` и `REDIS_ADDR=redis:6379`. Таймаут `REQUEST_TIMEOUT` по умолчанию равен `2s`. Проверка `/ping` выполняется каждые 5 секунд. Дождитесь статуса `healthy` у Gateway.
 
 ### 4. Проверить API
 
 ```bash
-curl http://localhost:8080/api/transactions
-
-curl "http://localhost:8080/api/reports/summary?from=2026-01-01&to=2026-12-31"
+docker compose exec gateway wget -qO- http://127.0.0.1:8080/ping
+curl -fsS http://localhost:8080/ping
+api=http://localhost:8080/api
+curl -fsS "$api/budgets" -H 'Content-Type: application/json' -d '{"category":"food","limit":500}'
+curl -fsS "$api/budgets"
+curl -fsS "$api/transactions" -H 'Content-Type: application/json' -d '{"category":"food","amount":100,"date":"2026-01-01"}'
+curl -fsS "$api/transactions/bulk?workers=2" -H 'Content-Type: application/json' -d '[{"category":"bus","amount":25,"date":"2026-01-02"}]'
+curl -fsS "$api/transactions"
+curl -fsS "$api/reports/summary?from=2026-01-01&to=2026-01-31"
 ```
 
-Полный набор примеров, включая два одинаковых запроса отчёта для демонстрации кэша, — в [gateway/README.md](gateway/README.md).
+Обе проверки `/ping` возвращают `pong`. На пустой базе при первом запуске примера отчёт покажет `total` 125.
+
+### 5. Остановить сервисы
+
+`docker compose down` удаляет контейнеры и сеть, сохраняя тома PostgreSQL и Redis.
+
+### Отдельная сборка и запуск через Docker
+
+После миграций вместо шага 3 можно запустить Gateway вручную. В примере имя проекта Compose — `go_task2`. Если оно отличается, замените имя сети на своё из `docker network ls`. Порт 8080 должен быть свободен.
+
+```bash
+docker build -f gateway/Dockerfile -t cashapp-gateway:local .
+docker build -f ledger/Dockerfile -t cashapp-ledger:local .
+docker compose up -d --wait db redis
+docker run -d --rm --name cashapp-gateway --network go_task2_default -p 8080:8080 \
+  -e 'DATABASE_URL=postgres://postgres:postgres@db:5432/cashapp?sslmode=disable' \
+  -e REDIS_ADDR=redis:6379 cashapp-gateway:local
+curl -fsS http://localhost:8080/ping
+docker stop cashapp-gateway
+docker compose down
+```
 
 ## Сводка расходов
 

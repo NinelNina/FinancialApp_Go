@@ -1,5 +1,7 @@
 # Ledger
 
+[Запуск в Docker Compose и переход со старого сервиса postgres](../README.md#быстрый-старт-в-docker-compose)
+
 `ledger` — Go-модуль с бизнес-логикой приложения: транзакции, бюджеты по категориям, валидация и сводные отчёты.
 
 Модуль не является самостоятельным HTTP-сервером: **Gateway** получает экземпляр `service.Service` через фабрику `ledger/app` и вызывает методы сервиса. Отдельная команда `cmd/ledger` нужна для проверки подключений к PostgreSQL и Redis.
@@ -66,7 +68,7 @@ ledger/
 Из корня репозитория:
 
 ```bash
-docker compose up -d postgres redis
+docker compose up -d --wait db redis
 ```
 
 Compose сам создаёт базу `cashapp` с параметрами:
@@ -81,8 +83,8 @@ POSTGRES_PASSWORD=postgres
 
 ```bash
 docker compose ps
-docker exec postgres_cashapp pg_isready -U postgres -d cashapp
-docker exec cashapp-redis redis-cli ping
+docker compose exec db pg_isready -U postgres -d cashapp
+docker compose exec redis redis-cli ping
 ```
 
 ### Вариант B: локальный PostgreSQL
@@ -238,7 +240,7 @@ Successfully connected to Redis
 * Запись новых транзакций и бюджетов **не инвалидирует** кэш. Свежие данные появятся в отчёте после истечения TTL (не более 30 секунд) либо после ручного удаления ключа:
 
   ```bash
-  docker exec cashapp-redis redis-cli DEL "report:summary:2026-01-01:2026-12-31"
+  docker compose exec redis redis-cli DEL "report:summary:2026-01-01:2026-12-31"
   ```
 
 * Redis обязателен для отчётов: при недоступном Redis `GetReportSummary` вернёт ошибку, и Gateway ответит `500`.
@@ -246,8 +248,8 @@ Successfully connected to Redis
 Посмотреть ключи и TTL:
 
 ```bash
-docker exec cashapp-redis redis-cli --scan --pattern 'report:summary:*'
-docker exec cashapp-redis redis-cli TTL "report:summary:2026-01-01:2026-12-31"
+docker compose exec redis redis-cli --scan --pattern 'report:summary:*'
+docker compose exec redis redis-cli TTL "report:summary:2026-01-01:2026-12-31"
 ```
 
 ## Бизнес-логика

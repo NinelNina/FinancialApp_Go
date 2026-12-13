@@ -1,0 +1,8 @@
+**
+!go.work
+!gateway/go.mod
+!ledger/go.mod
+!ledger/go.sum
+!gateway/**/*.go
+!ledger/**/*.go
+**/*_test.go

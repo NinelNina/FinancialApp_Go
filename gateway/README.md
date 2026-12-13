@@ -1,5 +1,7 @@
 # Gateway
 
+[Запуск в Docker Compose и переход со старого сервиса postgres](../README.md#быстрый-старт-в-docker-compose)
+
 `gateway` — HTTP-слой приложения на `:8080`. Он принимает REST-запросы, валидирует DTO и вызывает методы `service.Service` из модуля `ledger`.
 
 ## Что изменилось
@@ -32,7 +34,7 @@ http.ListenAndServe(":8080", api.NewRouter(svc))
 Нужны PostgreSQL и Redis. Из корня репозитория:
 
 ```bash
-docker compose up -d postgres redis
+docker compose up -d --wait db redis
 ```
 
 Docker Compose создаёт базу `cashapp` автоматически. Если вы используете локальный PostgreSQL, создайте базу по инструкции из [../ledger/README.md](../ledger/README.md).
@@ -221,27 +223,27 @@ curl -sS "http://localhost:8080/api/reports/summary?from=2026-01-01&to=2026-12-3
 Как убедиться, что это кэш:
 
 ```bash
-docker exec cashapp-redis redis-cli --scan --pattern 'report:summary:*'
+docker compose exec redis redis-cli --scan --pattern 'report:summary:*'
 
-docker exec cashapp-redis redis-cli TTL "report:summary:2026-01-01:2026-12-31"
+docker compose exec redis redis-cli TTL "report:summary:2026-01-01:2026-12-31"
 
 sleep 2
 
 curl -sS "http://localhost:8080/api/reports/summary?from=2026-01-01&to=2026-12-31"
 
-docker exec cashapp-redis redis-cli TTL "report:summary:2026-01-01:2026-12-31"
+docker compose exec redis redis-cli TTL "report:summary:2026-01-01:2026-12-31"
 ```
 
 Второй запрос TTL **не продлевает**: запись в Redis происходит только при промахе. Если запустить `redis-cli MONITOR` в отдельном терминале, первый запрос покажет `GET` (промах) и `SET` (запись), а второй — только `GET`:
 
 ```bash
-docker exec -it cashapp-redis redis-cli MONITOR
+docker compose exec redis redis-cli MONITOR
 ```
 
 TTL отчёта — 30 секунд. После создания новой транзакции кэш не сбрасывается автоматически: отчёт может отставать до 30 секунд. Чтобы форсировать пересчёт, удалите ключ:
 
 ```bash
-docker exec cashapp-redis redis-cli DEL "report:summary:2026-01-01:2026-12-31"
+docker compose exec redis redis-cli DEL "report:summary:2026-01-01:2026-12-31"
 ```
 
 ### 7. Ошибки формата даты
