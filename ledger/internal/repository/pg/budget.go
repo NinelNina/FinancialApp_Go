@@ -20,10 +20,10 @@ func NewBudgetRepository(db *sql.DB) *BudgetRepository {
 
 func (r *BudgetRepository) Upsert(ctx context.Context, budget domain.Budget) error {
 	_, err := r.db.ExecContext(ctx,
-		"INSERT INTO budgets (category, limit_amount) "+
-			"VALUES ($1, $2) "+
-			"ON CONFLICT(category) DO UPDATE SET limit_amount = EXCLUDED.limit_amount",
-		budget.Category, budget.Limit)
+		"INSERT INTO budgets (category, limit_amount, user_id) "+
+			"VALUES ($1, $2, $3) "+
+			"ON CONFLICT(user_id, category) DO UPDATE SET limit_amount = EXCLUDED.limit_amount",
+		budget.Category, budget.Limit, domain.UserID(ctx))
 	if err != nil {
 		return fmt.Errorf("upsert budget: %w", err)
 	}
@@ -33,8 +33,8 @@ func (r *BudgetRepository) Upsert(ctx context.Context, budget domain.Budget) err
 func (r *BudgetRepository) GetByCategory(ctx context.Context, category string) (domain.Budget, error) {
 	var budget domain.Budget
 	err := r.db.QueryRowContext(ctx,
-		"SELECT category, limit_amount FROM budgets WHERE category = $1",
-		category).Scan(&budget.Category, &budget.Limit)
+		"SELECT category, limit_amount FROM budgets WHERE category = $1 AND user_id=$2",
+		category, domain.UserID(ctx)).Scan(&budget.Category, &budget.Limit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Budget{}, domain.ErrNotFound
 	}
@@ -46,7 +46,7 @@ func (r *BudgetRepository) GetByCategory(ctx context.Context, category string) (
 
 func (r *BudgetRepository) List(ctx context.Context) ([]domain.Budget, error) {
 	rows, err := r.db.QueryContext(ctx,
-		"SELECT category, limit_amount FROM budgets ORDER BY category")
+		"SELECT category, limit_amount FROM budgets WHERE user_id=$1 ORDER BY category", domain.UserID(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("list budgets: %w", err)
 	}

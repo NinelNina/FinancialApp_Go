@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"ledger/app"
 	"ledger/internal/grpcserver"
 	pb "ledger/ledger/v1"
@@ -34,7 +35,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	server := grpc.NewServer()
+	key := []byte(os.Getenv("JWT_SECRET"))
+	if len(key) < 32 {
+		return errors.New("JWT_SECRET requires at least 32 bytes")
+	}
+	server := grpc.NewServer(grpc.UnaryInterceptor(grpcserver.Authorize(key)))
 	pb.RegisterLedgerServiceServer(server, &grpcserver.Server{Service: svc})
 	log.Printf("Ledger gRPC listening on %s", listener.Addr())
 	return server.Serve(listener)

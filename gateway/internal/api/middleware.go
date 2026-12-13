@@ -77,7 +77,9 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	switch status.Code(err) {
 	case codes.InvalidArgument:
 		writeError(w, http.StatusBadRequest, status.Convert(err).Message())
-	case codes.FailedPrecondition, codes.Aborted:
+	case codes.Unauthenticated:
+		writeError(w, http.StatusUnauthorized, status.Convert(err).Message())
+	case codes.AlreadyExists, codes.FailedPrecondition, codes.Aborted:
 		writeError(w, http.StatusConflict, status.Convert(err).Message())
 	case codes.DeadlineExceeded, codes.Canceled:
 		writeTimeout(w)

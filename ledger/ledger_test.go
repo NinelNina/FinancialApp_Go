@@ -196,6 +196,9 @@ func (r *concurrentExpenses) SumByCategoryBetween(ctx context.Context, category,
 
 type emptyCache struct{}
 
+func (emptyCache) Revision(context.Context, string) (string, error) { return "0", nil }
+func (emptyCache) Invalidate(context.Context, string) error         { return nil }
+
 func (emptyCache) Get(context.Context, string) (domain.ReportSummary, bool, error) {
 	return domain.ReportSummary{}, false, nil
 }
@@ -216,7 +219,7 @@ func TestConcurrentSummary(t *testing.T) {
 				}},
 				started: make(chan string, 2), release: make(chan struct{}), stopped: make(chan string, 2),
 			}
-			svc := service.New(nil, repo, emptyCache{})
+			svc := service.New(newTestBudgetRepository(), repo, emptyCache{})
 			done := make(chan error, 1)
 			var report domain.ReportSummary
 			go func() {

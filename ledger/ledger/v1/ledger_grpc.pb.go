@@ -25,6 +25,8 @@ const (
 	LedgerService_SetBudget_FullMethodName          = "/ledger.v1.LedgerService/SetBudget"
 	LedgerService_ListBudgets_FullMethodName        = "/ledger.v1.LedgerService/ListBudgets"
 	LedgerService_GetReportSummary_FullMethodName   = "/ledger.v1.LedgerService/GetReportSummary"
+	LedgerService_ExportCSV_FullMethodName          = "/ledger.v1.LedgerService/ExportCSV"
+	LedgerService_ImportCSV_FullMethodName          = "/ledger.v1.LedgerService/ImportCSV"
 	LedgerService_ImportTransactions_FullMethodName = "/ledger.v1.LedgerService/ImportTransactions"
 )
 
@@ -37,6 +39,8 @@ type LedgerServiceClient interface {
 	SetBudget(ctx context.Context, in *CreateBudgetRequest, opts ...grpc.CallOption) (*Budget, error)
 	ListBudgets(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListBudgetsResponse, error)
 	GetReportSummary(ctx context.Context, in *ReportSummaryRequest, opts ...grpc.CallOption) (*ReportSummaryResponse, error)
+	ExportCSV(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*CSVFile, error)
+	ImportCSV(ctx context.Context, in *CSVFile, opts ...grpc.CallOption) (*ImportResponse, error)
 	ImportTransactions(ctx context.Context, in *ImportRequest, opts ...grpc.CallOption) (*ImportResponse, error)
 }
 
@@ -98,6 +102,26 @@ func (c *ledgerServiceClient) GetReportSummary(ctx context.Context, in *ReportSu
 	return out, nil
 }
 
+func (c *ledgerServiceClient) ExportCSV(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*CSVFile, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CSVFile)
+	err := c.cc.Invoke(ctx, LedgerService_ExportCSV_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *ledgerServiceClient) ImportCSV(ctx context.Context, in *CSVFile, opts ...grpc.CallOption) (*ImportResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ImportResponse)
+	err := c.cc.Invoke(ctx, LedgerService_ImportCSV_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *ledgerServiceClient) ImportTransactions(ctx context.Context, in *ImportRequest, opts ...grpc.CallOption) (*ImportResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ImportResponse)
@@ -117,6 +141,8 @@ type LedgerServiceServer interface {
 	SetBudget(context.Context, *CreateBudgetRequest) (*Budget, error)
 	ListBudgets(context.Context, *emptypb.Empty) (*ListBudgetsResponse, error)
 	GetReportSummary(context.Context, *ReportSummaryRequest) (*ReportSummaryResponse, error)
+	ExportCSV(context.Context, *emptypb.Empty) (*CSVFile, error)
+	ImportCSV(context.Context, *CSVFile) (*ImportResponse, error)
 	ImportTransactions(context.Context, *ImportRequest) (*ImportResponse, error)
 	mustEmbedUnimplementedLedgerServiceServer()
 }
@@ -142,6 +168,12 @@ func (UnimplementedLedgerServiceServer) ListBudgets(context.Context, *emptypb.Em
 }
 func (UnimplementedLedgerServiceServer) GetReportSummary(context.Context, *ReportSummaryRequest) (*ReportSummaryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetReportSummary not implemented")
+}
+func (UnimplementedLedgerServiceServer) ExportCSV(context.Context, *emptypb.Empty) (*CSVFile, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExportCSV not implemented")
+}
+func (UnimplementedLedgerServiceServer) ImportCSV(context.Context, *CSVFile) (*ImportResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ImportCSV not implemented")
 }
 func (UnimplementedLedgerServiceServer) ImportTransactions(context.Context, *ImportRequest) (*ImportResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ImportTransactions not implemented")
@@ -257,6 +289,42 @@ func _LedgerService_GetReportSummary_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _LedgerService_ExportCSV_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(LedgerServiceServer).ExportCSV(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: LedgerService_ExportCSV_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(LedgerServiceServer).ExportCSV(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _LedgerService_ImportCSV_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CSVFile)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(LedgerServiceServer).ImportCSV(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: LedgerService_ImportCSV_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(LedgerServiceServer).ImportCSV(ctx, req.(*CSVFile))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _LedgerService_ImportTransactions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ImportRequest)
 	if err := dec(in); err != nil {
@@ -301,6 +369,14 @@ var LedgerService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetReportSummary",
 			Handler:    _LedgerService_GetReportSummary_Handler,
+		},
+		{
+			MethodName: "ExportCSV",
+			Handler:    _LedgerService_ExportCSV_Handler,
+		},
+		{
+			MethodName: "ImportCSV",
+			Handler:    _LedgerService_ImportCSV_Handler,
 		},
 		{
 			MethodName: "ImportTransactions",

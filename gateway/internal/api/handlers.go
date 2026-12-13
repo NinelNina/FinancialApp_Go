@@ -110,7 +110,10 @@ func (h *Handler) GetReportSummary(w http.ResponseWriter, r *http.Request) {
 	if summary.Totals == nil {
 		summary.Totals = map[string]float64{}
 	}
-	writeJSON(w, http.StatusOK, ReportSummaryResponse{From: from, To: to, Total: summary.Total, ByCategory: summary.Totals})
+	if summary.BudgetPercent == nil {
+		summary.BudgetPercent = map[string]float64{}
+	}
+	writeJSON(w, http.StatusOK, ReportSummaryResponse{BudgetPercent: summary.BudgetPercent, From: from, To: to, Total: summary.Total, ByCategory: summary.Totals})
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {

@@ -7,6 +7,7 @@ import (
 	"hash/maphash"
 	"ledger/domain"
 	"log"
+	"math"
 	"sync"
 	"time"
 )
@@ -55,7 +56,7 @@ func New(budgets domain.BudgetRepository, expenses domain.ExpenseRepository, cac
 }
 
 func (s *service) lockCategory(ctx context.Context, category string) (func(), error) {
-	lock := s.categoryLocks[maphash.String(s.seed, category)%uint64(len(s.categoryLocks))]
+	lock := s.categoryLocks[maphash.String(s.seed, domain.UserID(ctx)+":"+category)%uint64(len(s.categoryLocks))]
 	select {
 	case lock <- struct{}{}:
 		return func() { <-lock }, nil
@@ -73,7 +74,11 @@ func (s *service) SetBudget(ctx context.Context, budget Budget) error {
 		return err
 	}
 	defer unlock()
-	return s.budgets.Upsert(ctx, budget)
+	if err := s.budgets.Upsert(ctx, budget); err != nil {
+		return err
+	}
+	s.invalidate(ctx)
+	return nil
 }
 
 func (s *service) ListBudgets(ctx context.Context) ([]Budget, error) {
@@ -97,7 +102,7 @@ func (s *service) AddTransaction(ctx context.Context, transaction Transaction) (
 		if err != nil {
 			return Transaction{}, err
 		}
-		if spent+transaction.Amount > budget.Limit {
+		if math.Round(spent*100)+math.Round(transaction.Amount*100) > math.Round(budget.Limit*100) {
 			return Transaction{}, domain.ErrBudgetExceeded
 		}
 	case errors.Is(err, domain.ErrNotFound):
@@ -105,7 +110,19 @@ func (s *service) AddTransaction(ctx context.Context, transaction Transaction) (
 		return Transaction{}, err
 	}
 
-	return s.expenses.Add(ctx, transaction)
+	created, err := s.expenses.Add(ctx, transaction)
+	if err == nil {
+		s.invalidate(ctx)
+	}
+	return created, err
+}
+
+func (s *service) invalidate(ctx context.Context) {
+	if s.cache != nil {
+		if err := s.cache.Invalidate(ctx, domain.UserID(ctx)); err != nil {
+			log.Print("report: invalidation failed")
+		}
+	}
 }
 
 func (s *service) ListTransactions(ctx context.Context) ([]Transaction, error) {
@@ -116,7 +133,12 @@ func (s *service) GetReportSummary(ctx context.Context, from, to string) (Report
 	if err := ctx.Err(); err != nil {
 		return ReportSummary{}, err
 	}
-	key := fmt.Sprintf("report:summary:%s:%s", from, to)
+	user := domain.UserID(ctx)
+	revision, err := s.cache.Revision(ctx, user)
+	if err != nil {
+		return ReportSummary{}, err
+	}
+	key := fmt.Sprintf("report:summary:%s:%s:%s:%s", user, revision, from, to)
 
 	cached, found, err := s.cache.Get(ctx, key)
 	if err != nil {
@@ -126,9 +148,11 @@ func (s *service) GetReportSummary(ctx context.Context, from, to string) (Report
 		return ReportSummary{}, ctx.Err()
 	}
 	if found {
+		log.Print("report: cache hit")
 		return cached, nil
 	}
 
+	log.Print("report: cache miss")
 	summary, err := s.calculateSummary(ctx, from, to)
 	if err != nil {
 		return ReportSummary{}, err
@@ -199,6 +223,15 @@ func (s *service) calculateSummary(ctx context.Context, from, to string) (Report
 		}
 		summary.ByCategory[category] = sums[i]
 		summary.Total += sums[i]
+	}
+	summary.Total = math.Round(summary.Total*100) / 100
+	budgets, err := s.budgets.List(ctx)
+	if err != nil {
+		return ReportSummary{}, err
+	}
+	summary.BudgetPercent = make(map[string]float64, len(budgets))
+	for _, budget := range budgets {
+		summary.BudgetPercent[budget.Category] = math.Round(summary.ByCategory[budget.Category]*10000/budget.Limit) / 100
 	}
 	return summary, nil
 }

@@ -28,9 +28,25 @@ services:
       timeout: 3s
       retries: 10
 
+  auth:
+    build: ./auth
+    environment:
+      DATABASE_URL: "${LEDGER_DATABASE_URL:-postgres://postgres:postgres@db:5432/cashapp?sslmode=disable}"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
+      JWT_TTL: "${JWT_TTL:-1h}"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "nc -w 2 127.0.0.1 50052 < /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   ledger:
     build: ./ledger
     environment:
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
       DATABASE_URL: "${LEDGER_DATABASE_URL:-postgres://postgres:postgres@db:5432/cashapp?sslmode=disable}"
       LEDGER_PORT: "${LEDGER_PORT:-50051}"
       REDIS_ADDR: "${REDIS_ADDR:-redis:6379}"
@@ -51,10 +67,14 @@ services:
     ports:
       - "${GATEWAY_PORT:-8080}:8080"
     environment:
+      AUTH_ADDR: auth:50052
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
       LEDGER_ADDR: "${LEDGER_ADDR:-ledger:50051}"
       REQUEST_TIMEOUT: "${REQUEST_TIMEOUT:-2s}"
     depends_on:
       db:
+        condition: service_healthy
+      auth:
         condition: service_healthy
       ledger:
         condition: service_healthy
@@ -64,6 +84,16 @@ services:
       timeout: 3s
       retries: 10
       start_period: 5s
+
+  tunnel:
+    image: ngrok/ngrok:latest
+    profiles: ["public"]
+    environment:
+      NGROK_AUTHTOKEN: "${NGROK_AUTHTOKEN:-}"
+    command: ["http", "http://gateway:8080", "--inspect=false", "--log=stdout"]
+    depends_on:
+      gateway:
+        condition: service_healthy
 
 volumes:
   postgres_data:

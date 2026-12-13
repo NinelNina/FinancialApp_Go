@@ -50,7 +50,7 @@ func TestImportAPI(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", path, strings.NewReader(`[{"amount":1,"category":"slow","date":"2026-01-01"}]`))
-	NewRouterWithTimeout(svc, 10*time.Millisecond).ServeHTTP(rec, req)
+	Timeout(application(svc), 10*time.Millisecond).ServeHTTP(rec, req)
 	if rec.Code != 504 || !strings.Contains(rec.Body.String(), "request timed out or canceled") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}

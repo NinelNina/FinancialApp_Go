@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	auth "gateway/auth/v1"
 	"gateway/internal/api"
 	pb "gateway/ledger/v1"
 	"google.golang.org/grpc"
@@ -14,6 +15,19 @@ import (
 )
 
 func main() {
+	key := []byte(os.Getenv("JWT_SECRET"))
+	if len(key) < 32 {
+		log.Fatal("JWT_SECRET requires at least 32 bytes")
+	}
+	authAddr := os.Getenv("AUTH_ADDR")
+	if authAddr == "" {
+		authAddr = "localhost:50052"
+	}
+	authConn, err := grpc.NewClient(authAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer authConn.Close()
 	timeout := api.DefaultTimeout
 	if raw := os.Getenv("REQUEST_TIMEOUT"); raw != "" {
 		parsed, err := time.ParseDuration(raw)
@@ -43,7 +57,7 @@ func main() {
 	log.Printf("Connected to Ledger at %s", addr)
 	svc := pb.NewLedgerServiceClient(conn)
 	log.Println("Gateway listening on :8080")
-	if err := http.ListenAndServe(":8080", api.NewRouterWithTimeout(svc, timeout)); err != nil {
+	if err := http.ListenAndServe(":8080", api.NewRouter(svc, auth.NewAuthServiceClient(authConn), key, timeout)); err != nil {
 		log.Printf("Gateway stopped: %v", err)
 	}
 }

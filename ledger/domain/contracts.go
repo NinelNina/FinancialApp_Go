@@ -6,10 +6,11 @@ import (
 )
 
 type ReportSummary struct {
-	From       string             `json:"from"`
-	To         string             `json:"to"`
-	Total      float64            `json:"total"`
-	ByCategory map[string]float64 `json:"by_category"`
+	From          string             `json:"from"`
+	To            string             `json:"to"`
+	Total         float64            `json:"total"`
+	BudgetPercent map[string]float64 `json:"budget_percent"`
+	ByCategory    map[string]float64 `json:"by_category"`
 }
 
 type BudgetRepository interface {
@@ -27,6 +28,8 @@ type ExpenseRepository interface {
 }
 
 type ReportCache interface {
+	Revision(ctx context.Context, user string) (string, error)
+	Invalidate(ctx context.Context, user string) error
 	Get(ctx context.Context, key string) (ReportSummary, bool, error)
 	Set(ctx context.Context, key string, summary ReportSummary, ttl time.Duration) error
 }

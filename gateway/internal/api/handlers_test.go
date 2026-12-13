@@ -231,7 +231,7 @@ func doRequest(t *testing.T, svc pb.LedgerServiceClient, method, path, body stri
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	rec := httptest.NewRecorder()
-	NewRouter(svc).ServeHTTP(rec, req)
+	application(svc).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -268,7 +268,7 @@ func TestSummaryTimeout(t *testing.T) {
 	svc := &waitingService{newFakeService(), make(chan struct{})}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/reports/summary?from=2026-01-01&to=2026-01-01", nil)
-	NewRouterWithTimeout(svc, 10*time.Millisecond).ServeHTTP(rec, req)
+	Timeout(application(svc), 10*time.Millisecond).ServeHTTP(rec, req)
 	checkContentType(t, rec)
 	if rec.Code != 504 || strings.TrimSpace(rec.Body.String()) != `{"error":"request timed out or canceled"}` {
 		t.Fatalf("%d %s", rec.Code, rec.Body)

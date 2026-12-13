@@ -1,60 +1,64 @@
 # Развёртывание учебного стенда на Ubuntu 24.04 LTS
 
-Для запуска нужны 2 vCPU, 2 ГБ RAM и публичный IP. Команды рассчитаны на Bash, вход по SSH с правами root и машину x86-64. Вместо VM_IP подставьте адрес сервера.
+Команды рассчитаны на Bash и SSH-доступ с правами root. Замените VM_IP адресом сервера. Для Google Таблиц используйте HTTPS через ngrok. Входящий порт 8080 для этого открывать не требуется.
 
-## Подключение и установка
+## Подготовка сервера
 
 ```bash
 ssh root@VM_IP
 apt update
-apt install -y docker.io docker-compose-v2 git make curl openssl ufw
+apt install -y docker.io docker-compose-v2 git make curl openssl jq
 systemctl enable --now docker
 docker compose version
 docker run --name goose-build golang:1.27-alpine env CGO_ENABLED=0 go install github.com/pressly/goose/v3/cmd/goose@latest
 docker cp goose-build:/go/bin/goose /usr/local/bin/goose
 docker rm goose-build
 goose -version
-```
-
-## Подготовка проекта
-
-```bash
 git clone https://github.com/NinelNina/go_task2.git cashapp
 cd cashapp
-umask 077
-cp .env.example .env
-dbpass=$(openssl rand -hex 24)
-sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$dbpass/;s|postgres:postgres@|postgres:$dbpass@|g" .env
-unset dbpass
 ```
 
-Меняйте пароль только при первом запуске на новом томе. Внутренние адреса подключения — `db:5432`, `redis:6379` и `LEDGER_ADDR=ledger:50051`.
+## Конфигурация и миграции
 
-## Миграции и запуск
+На новой машине создайте `.env` по [инструкции первого запуска](../README.md#первый-запуск). Она генерирует пароль PostgreSQL и JWT_SECRET. При обновлении работающего стенда сохраните его секреты и имя проекта Compose. Ограничьте публикацию HTTP локальным интерфейсом сервера. В примере ниже Docker Compose подставляет адрес и порт хоста перед портом контейнера.
 
 ```bash
+sed -i 's/^GATEWAY_PORT=.*/GATEWAY_PORT=127.0.0.1:8080/' .env
+docker compose config -q
 docker compose up -d --wait db
 make migrate-up
 make compose-up
 docker compose ps
-docker compose logs --tail=20 ledger gateway
-curl -fsS http://localhost:8080/ping
+curl -fsS http://127.0.0.1:8080/ping
+curl -i http://127.0.0.1:8080/api/transactions
 ```
 
-## Доступ снаружи
+Ожидаются пять сервисов со статусом healthy, ответ pong и HTTP 401 при запросе транзакций без JWT. Для регистрации и проверки защищённого API используйте [примеры cURL](../README.md#авторизация-и-проверка-api).
 
-В правилах сети провайдера разрешите входящий TCP на 8080 только со своего IP. API позволяет менять данные без авторизации. Docker может обходить правила UFW. Если UFW активен, подставьте адрес клиентского компьютера вместо CLIENT_IP и добавьте правило.
+## Доступ из Google Таблиц
+
+Внесите токен агента в переменную NGROK_AUTHTOKEN в серверном файле `.env`. Если этот же домен уже используется на локальном стенде, сначала остановите локальный туннель. На сервере выполните
 
 ```bash
-ufw status
-ufw allow from CLIENT_IP to any port 8080 proto tcp
+docker compose --profile public up -d tunnel
+docker compose logs --tail=30 tunnel
 ```
 
-На клиентском компьютере выполните:
+Проверьте адрес из логов с клиентского компьютера, заменив имя домена своим.
 
 ```bash
-curl -fsS http://VM_IP:8080/ping
-curl -fsS http://VM_IP:8080/api/transactions
+curl -fsS https://ВАШ-ДОМЕН.ngrok-free.dev/ping
 ```
 
-Ожидаются `pong` и JSON-массив. Для остановки выполните `make compose-down` в каталоге проекта на сервере.
+После ответа pong подключите [Google Таблицы](../README.md#google-таблицы-и-ngrok). Для таблицы нужен только адрес HTTPS и учётная запись приложения.
+
+## Диагностика и остановка
+
+```bash
+docker compose --profile public ps
+docker compose logs --tail=30 gateway auth ledger
+docker compose --profile public stop tunnel
+make compose-down
+```
+
+Остановка туннеля отключает публичный адрес. Последняя команда останавливает весь стенд с сохранением томов PostgreSQL и Redis.

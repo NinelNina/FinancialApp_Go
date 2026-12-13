@@ -43,3 +43,15 @@ func (c *ReportCache) Set(ctx context.Context, key string, summary domain.Report
 	}
 	return c.client.Set(ctx, key, data, ttl).Err()
 }
+
+func (c *ReportCache) Revision(ctx context.Context, user string) (string, error) {
+	revision, err := c.client.Get(ctx, "report:revision:"+user).Result()
+	if errors.Is(err, redis.Nil) {
+		return "0", nil
+	}
+	return revision, err
+}
+
+func (c *ReportCache) Invalidate(ctx context.Context, user string) error {
+	return c.client.Incr(ctx, "report:revision:"+user).Err()
+}

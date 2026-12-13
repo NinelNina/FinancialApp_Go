@@ -19,9 +19,9 @@ func NewExpenseRepository(db *sql.DB) *ExpenseRepository {
 
 func (r *ExpenseRepository) Add(ctx context.Context, transaction domain.Transaction) (domain.Transaction, error) {
 	err := r.db.QueryRowContext(ctx,
-		"INSERT INTO expenses (amount, category, description, date) "+
-			"VALUES ($1, $2, $3, $4) RETURNING id",
-		transaction.Amount, transaction.Category, transaction.Description, transaction.Date).
+		"INSERT INTO expenses (amount, category, description, date, user_id) "+
+			"VALUES ($1, $2, $3, $4, $5) RETURNING id",
+		transaction.Amount, transaction.Category, transaction.Description, transaction.Date, domain.UserID(ctx)).
 		Scan(&transaction.ID)
 	if err != nil {
 		return domain.Transaction{}, fmt.Errorf("add transaction: %w", err)
@@ -31,7 +31,7 @@ func (r *ExpenseRepository) Add(ctx context.Context, transaction domain.Transact
 
 func (r *ExpenseRepository) List(ctx context.Context) ([]domain.Transaction, error) {
 	rows, err := r.db.QueryContext(ctx,
-		"SELECT id, amount, category, description, date FROM expenses ORDER BY date DESC, id DESC")
+		"SELECT id, amount, category, description, date FROM expenses WHERE user_id=$1 ORDER BY date DESC, id DESC", domain.UserID(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("list transactions: %w", err)
 	}
@@ -55,8 +55,8 @@ func (r *ExpenseRepository) List(ctx context.Context) ([]domain.Transaction, err
 func (r *ExpenseRepository) SumByCategory(ctx context.Context, category string) (float64, error) {
 	var sum float64
 	err := r.db.QueryRowContext(ctx,
-		"SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE category = $1",
-		category).Scan(&sum)
+		"SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE category = $1 AND user_id=$2",
+		category, domain.UserID(ctx)).Scan(&sum)
 	if err != nil {
 		return 0, fmt.Errorf("sum expenses by category: %w", err)
 	}
@@ -64,7 +64,7 @@ func (r *ExpenseRepository) SumByCategory(ctx context.Context, category string) 
 }
 
 func (r *ExpenseRepository) CategoriesBetween(ctx context.Context, from, to string) ([]string, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT DISTINCT category FROM expenses WHERE date BETWEEN $1 AND $2 ORDER BY category", from, to)
+	rows, err := r.db.QueryContext(ctx, "SELECT DISTINCT category FROM expenses WHERE date BETWEEN $1 AND $2 AND user_id=$3 ORDER BY category", from, to, domain.UserID(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("list categories: %w", err)
 	}
@@ -82,7 +82,7 @@ func (r *ExpenseRepository) CategoriesBetween(ctx context.Context, from, to stri
 
 func (r *ExpenseRepository) SumByCategoryBetween(ctx context.Context, category, from, to string) (float64, error) {
 	var sum float64
-	err := r.db.QueryRowContext(ctx, "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE category = $1 AND date BETWEEN $2 AND $3", category, from, to).Scan(&sum)
+	err := r.db.QueryRowContext(ctx, "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE category = $1 AND date BETWEEN $2 AND $3 AND user_id=$4", category, from, to, domain.UserID(ctx)).Scan(&sum)
 	if err != nil {
 		return 0, fmt.Errorf("sum category expenses: %w", err)
 	}

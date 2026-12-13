@@ -37,7 +37,7 @@ func parseTransaction(req *pb.CreateTransactionRequest) (service.Transaction, er
 		return service.Transaction{}, service.ValidationError{Message: "invalid transaction object"}
 	}
 	date, err := time.Parse(time.DateOnly, t.Date)
-	if err != nil {
+	if err != nil || date.Year() == 0 {
 		return service.Transaction{}, service.ValidationError{Message: "date must be a valid date (YYYY-MM-DD)"}
 	}
 	return service.Transaction{Amount: t.Amount, Category: t.Category, Description: t.Description, Date: date}, nil
@@ -101,7 +101,7 @@ func (s *Server) GetReportSummary(ctx context.Context, req *pb.ReportSummaryRequ
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	return &pb.ReportSummaryResponse{Total: report.Total, Totals: report.ByCategory}, nil
+	return &pb.ReportSummaryResponse{Total: report.Total, Totals: report.ByCategory, BudgetPercent: report.BudgetPercent}, nil
 }
 
 func (s *Server) ImportTransactions(ctx context.Context, req *pb.ImportRequest) (*pb.ImportResponse, error) {
@@ -112,7 +112,31 @@ func (s *Server) ImportTransactions(ctx context.Context, req *pb.ImportRequest) 
 		}
 		items[i].Transaction, items[i].ParseError = parseTransaction(row)
 	}
-	summary, err := s.Service.ImportTransactions(ctx, items, int(req.Workers))
+	return s.importItems(ctx, items, int(req.Workers))
+}
+
+func (s *Server) ImportCSV(ctx context.Context, file *pb.CSVFile) (*pb.ImportResponse, error) {
+	items, err := service.ParseCSV(ctx, file.Data)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	return s.importItems(ctx, items, 1)
+}
+
+func (s *Server) ExportCSV(ctx context.Context, _ *emptypb.Empty) (*pb.CSVFile, error) {
+	transactions, err := s.Service.ListTransactions(ctx)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	data, err := service.EncodeCSV(ctx, transactions)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	return &pb.CSVFile{Data: data}, nil
+}
+
+func (s *Server) importItems(ctx context.Context, items []service.ImportItem, workers int) (*pb.ImportResponse, error) {
+	summary, err := s.Service.ImportTransactions(ctx, items, workers)
 	if err != nil {
 		return nil, rpcError(err)
 	}

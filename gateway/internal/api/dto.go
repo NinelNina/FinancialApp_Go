@@ -30,10 +30,11 @@ type BudgetResponse struct {
 }
 
 type ReportSummaryResponse struct {
-	From       string             `json:"from"`
-	To         string             `json:"to"`
-	Total      float64            `json:"total"`
-	ByCategory map[string]float64 `json:"by_category"`
+	From          string             `json:"from"`
+	To            string             `json:"to"`
+	Total         float64            `json:"total"`
+	BudgetPercent map[string]float64 `json:"budget_percent"`
+	ByCategory    map[string]float64 `json:"by_category"`
 }
 
 func ToTransaction(t CreateTransactionRequest) *pb.Transaction {

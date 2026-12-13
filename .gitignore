@@ -10,6 +10,7 @@ out/
 *.dylib
 *.test
 *.out
+!/cover.out
 
 *.coverprofile
 coverage.*

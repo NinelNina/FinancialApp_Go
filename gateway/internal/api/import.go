@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	pb "gateway/ledger/v1"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"io"
 	"net/http"
 	"strconv"
@@ -43,6 +44,35 @@ func (h *Handler) ImportTransactions(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	writeImport(w, summary)
+}
+
+func (h *Handler) ImportCSV(w http.ResponseWriter, r *http.Request) {
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeError(w, 400, "invalid CSV body or file larger than 2 MiB")
+		return
+	}
+	summary, err := h.svc.ImportCSV(r.Context(), &pb.CSVFile{Data: data})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeImport(w, summary)
+}
+
+func (h *Handler) ExportCSV(w http.ResponseWriter, r *http.Request) {
+	file, err := h.svc.ExportCSV(r.Context(), &emptypb.Empty{})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename=transactions.csv")
+	w.Write(file.Data)
+}
+
+func writeImport(w http.ResponseWriter, summary *pb.ImportResponse) {
 	resp := ImportResponse{Accepted: summary.Accepted, Rejected: summary.Rejected, Errors: make([]ImportError, 0, len(summary.Errors))}
 	for _, e := range summary.Errors {
 		resp.Errors = append(resp.Errors, ImportError{Index: e.Index, Error: e.Error})

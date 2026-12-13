@@ -382,6 +382,7 @@ type ReportSummaryResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Totals        map[string]float64     `protobuf:"bytes,1,rep,name=totals,proto3" json:"totals,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"fixed64,2,opt,name=value"`
 	Total         float64                `protobuf:"fixed64,2,opt,name=total,proto3" json:"total,omitempty"`
+	BudgetPercent map[string]float64     `protobuf:"bytes,3,rep,name=budget_percent,json=budgetPercent,proto3" json:"budget_percent,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"fixed64,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -430,6 +431,57 @@ func (x *ReportSummaryResponse) GetTotal() float64 {
 	return 0
 }
 
+func (x *ReportSummaryResponse) GetBudgetPercent() map[string]float64 {
+	if x != nil {
+		return x.BudgetPercent
+	}
+	return nil
+}
+
+type CSVFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CSVFile) Reset() {
+	*x = CSVFile{}
+	mi := &file_ledger_v1_ledger_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CSVFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CSVFile) ProtoMessage() {}
+
+func (x *CSVFile) ProtoReflect() protoreflect.Message {
+	mi := &file_ledger_v1_ledger_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CSVFile.ProtoReflect.Descriptor instead.
+func (*CSVFile) Descriptor() ([]byte, []int) {
+	return file_ledger_v1_ledger_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *CSVFile) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
 type ImportRequest struct {
 	state         protoimpl.MessageState      `protogen:"open.v1"`
 	Items         []*CreateTransactionRequest `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
@@ -440,7 +492,7 @@ type ImportRequest struct {
 
 func (x *ImportRequest) Reset() {
 	*x = ImportRequest{}
-	mi := &file_ledger_v1_ledger_proto_msgTypes[8]
+	mi := &file_ledger_v1_ledger_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -452,7 +504,7 @@ func (x *ImportRequest) String() string {
 func (*ImportRequest) ProtoMessage() {}
 
 func (x *ImportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ledger_v1_ledger_proto_msgTypes[8]
+	mi := &file_ledger_v1_ledger_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -465,7 +517,7 @@ func (x *ImportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportRequest.ProtoReflect.Descriptor instead.
 func (*ImportRequest) Descriptor() ([]byte, []int) {
-	return file_ledger_v1_ledger_proto_rawDescGZIP(), []int{8}
+	return file_ledger_v1_ledger_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ImportRequest) GetItems() []*CreateTransactionRequest {
@@ -492,7 +544,7 @@ type ImportError struct {
 
 func (x *ImportError) Reset() {
 	*x = ImportError{}
-	mi := &file_ledger_v1_ledger_proto_msgTypes[9]
+	mi := &file_ledger_v1_ledger_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -504,7 +556,7 @@ func (x *ImportError) String() string {
 func (*ImportError) ProtoMessage() {}
 
 func (x *ImportError) ProtoReflect() protoreflect.Message {
-	mi := &file_ledger_v1_ledger_proto_msgTypes[9]
+	mi := &file_ledger_v1_ledger_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -517,7 +569,7 @@ func (x *ImportError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportError.ProtoReflect.Descriptor instead.
 func (*ImportError) Descriptor() ([]byte, []int) {
-	return file_ledger_v1_ledger_proto_rawDescGZIP(), []int{9}
+	return file_ledger_v1_ledger_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ImportError) GetIndex() int32 {
@@ -545,7 +597,7 @@ type ImportResponse struct {
 
 func (x *ImportResponse) Reset() {
 	*x = ImportResponse{}
-	mi := &file_ledger_v1_ledger_proto_msgTypes[10]
+	mi := &file_ledger_v1_ledger_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -557,7 +609,7 @@ func (x *ImportResponse) String() string {
 func (*ImportResponse) ProtoMessage() {}
 
 func (x *ImportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ledger_v1_ledger_proto_msgTypes[10]
+	mi := &file_ledger_v1_ledger_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -570,7 +622,7 @@ func (x *ImportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportResponse.ProtoReflect.Descriptor instead.
 func (*ImportResponse) Descriptor() ([]byte, []int) {
-	return file_ledger_v1_ledger_proto_rawDescGZIP(), []int{10}
+	return file_ledger_v1_ledger_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ImportResponse) GetAccepted() int64 {
@@ -618,13 +670,19 @@ const file_ledger_v1_ledger_proto_rawDesc = "" +
 	"\abudgets\x18\x01 \x03(\v2\x11.ledger.v1.BudgetR\abudgets\":\n" +
 	"\x14ReportSummaryRequest\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\tR\x04from\x12\x0e\n" +
-	"\x02to\x18\x02 \x01(\tR\x02to\"\xae\x01\n" +
+	"\x02to\x18\x02 \x01(\tR\x02to\"\xcc\x02\n" +
 	"\x15ReportSummaryResponse\x12D\n" +
 	"\x06totals\x18\x01 \x03(\v2,.ledger.v1.ReportSummaryResponse.TotalsEntryR\x06totals\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x01R\x05total\x1a9\n" +
+	"\x05total\x18\x02 \x01(\x01R\x05total\x12Z\n" +
+	"\x0ebudget_percent\x18\x03 \x03(\v23.ledger.v1.ReportSummaryResponse.BudgetPercentEntryR\rbudgetPercent\x1a9\n" +
 	"\vTotalsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x01R\x05value:\x028\x01\"d\n" +
+	"\x05value\x18\x02 \x01(\x01R\x05value:\x028\x01\x1a@\n" +
+	"\x12BudgetPercentEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x01R\x05value:\x028\x01\"\x1d\n" +
+	"\aCSVFile\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"d\n" +
 	"\rImportRequest\x129\n" +
 	"\x05items\x18\x01 \x03(\v2#.ledger.v1.CreateTransactionRequestR\x05items\x12\x18\n" +
 	"\aworkers\x18\x02 \x01(\x05R\aworkers\"9\n" +
@@ -634,13 +692,15 @@ const file_ledger_v1_ledger_proto_rawDesc = "" +
 	"\x0eImportResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\x03R\baccepted\x12\x1a\n" +
 	"\brejected\x18\x02 \x01(\x03R\brejected\x12.\n" +
-	"\x06errors\x18\x03 \x03(\v2\x16.ledger.v1.ImportErrorR\x06errors2\xd8\x03\n" +
+	"\x06errors\x18\x03 \x03(\v2\x16.ledger.v1.ImportErrorR\x06errors2\xcd\x04\n" +
 	"\rLedgerService\x12M\n" +
 	"\x0eAddTransaction\x12#.ledger.v1.CreateTransactionRequest\x1a\x16.ledger.v1.Transaction\x12O\n" +
 	"\x10ListTransactions\x12\x16.google.protobuf.Empty\x1a#.ledger.v1.ListTransactionsResponse\x12>\n" +
 	"\tSetBudget\x12\x1e.ledger.v1.CreateBudgetRequest\x1a\x11.ledger.v1.Budget\x12E\n" +
 	"\vListBudgets\x12\x16.google.protobuf.Empty\x1a\x1e.ledger.v1.ListBudgetsResponse\x12U\n" +
-	"\x10GetReportSummary\x12\x1f.ledger.v1.ReportSummaryRequest\x1a .ledger.v1.ReportSummaryResponse\x12I\n" +
+	"\x10GetReportSummary\x12\x1f.ledger.v1.ReportSummaryRequest\x1a .ledger.v1.ReportSummaryResponse\x127\n" +
+	"\tExportCSV\x12\x16.google.protobuf.Empty\x1a\x12.ledger.v1.CSVFile\x12:\n" +
+	"\tImportCSV\x12\x12.ledger.v1.CSVFile\x1a\x19.ledger.v1.ImportResponse\x12I\n" +
 	"\x12ImportTransactions\x12\x18.ledger.v1.ImportRequest\x1a\x19.ledger.v1.ImportResponseB\x14Z\x12ledger/v1;ledgerv1b\x06proto3"
 
 var (
@@ -655,7 +715,7 @@ func file_ledger_v1_ledger_proto_rawDescGZIP() []byte {
 	return file_ledger_v1_ledger_proto_rawDescData
 }
 
-var file_ledger_v1_ledger_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_ledger_v1_ledger_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_ledger_v1_ledger_proto_goTypes = []any{
 	(*Transaction)(nil),              // 0: ledger.v1.Transaction
 	(*Budget)(nil),                   // 1: ledger.v1.Budget
@@ -665,37 +725,44 @@ var file_ledger_v1_ledger_proto_goTypes = []any{
 	(*ListBudgetsResponse)(nil),      // 5: ledger.v1.ListBudgetsResponse
 	(*ReportSummaryRequest)(nil),     // 6: ledger.v1.ReportSummaryRequest
 	(*ReportSummaryResponse)(nil),    // 7: ledger.v1.ReportSummaryResponse
-	(*ImportRequest)(nil),            // 8: ledger.v1.ImportRequest
-	(*ImportError)(nil),              // 9: ledger.v1.ImportError
-	(*ImportResponse)(nil),           // 10: ledger.v1.ImportResponse
-	nil,                              // 11: ledger.v1.ReportSummaryResponse.TotalsEntry
-	(*emptypb.Empty)(nil),            // 12: google.protobuf.Empty
+	(*CSVFile)(nil),                  // 8: ledger.v1.CSVFile
+	(*ImportRequest)(nil),            // 9: ledger.v1.ImportRequest
+	(*ImportError)(nil),              // 10: ledger.v1.ImportError
+	(*ImportResponse)(nil),           // 11: ledger.v1.ImportResponse
+	nil,                              // 12: ledger.v1.ReportSummaryResponse.TotalsEntry
+	nil,                              // 13: ledger.v1.ReportSummaryResponse.BudgetPercentEntry
+	(*emptypb.Empty)(nil),            // 14: google.protobuf.Empty
 }
 var file_ledger_v1_ledger_proto_depIdxs = []int32{
 	0,  // 0: ledger.v1.CreateTransactionRequest.transaction:type_name -> ledger.v1.Transaction
 	1,  // 1: ledger.v1.CreateBudgetRequest.budget:type_name -> ledger.v1.Budget
 	0,  // 2: ledger.v1.ListTransactionsResponse.transactions:type_name -> ledger.v1.Transaction
 	1,  // 3: ledger.v1.ListBudgetsResponse.budgets:type_name -> ledger.v1.Budget
-	11, // 4: ledger.v1.ReportSummaryResponse.totals:type_name -> ledger.v1.ReportSummaryResponse.TotalsEntry
-	2,  // 5: ledger.v1.ImportRequest.items:type_name -> ledger.v1.CreateTransactionRequest
-	9,  // 6: ledger.v1.ImportResponse.errors:type_name -> ledger.v1.ImportError
-	2,  // 7: ledger.v1.LedgerService.AddTransaction:input_type -> ledger.v1.CreateTransactionRequest
-	12, // 8: ledger.v1.LedgerService.ListTransactions:input_type -> google.protobuf.Empty
-	3,  // 9: ledger.v1.LedgerService.SetBudget:input_type -> ledger.v1.CreateBudgetRequest
-	12, // 10: ledger.v1.LedgerService.ListBudgets:input_type -> google.protobuf.Empty
-	6,  // 11: ledger.v1.LedgerService.GetReportSummary:input_type -> ledger.v1.ReportSummaryRequest
-	8,  // 12: ledger.v1.LedgerService.ImportTransactions:input_type -> ledger.v1.ImportRequest
-	0,  // 13: ledger.v1.LedgerService.AddTransaction:output_type -> ledger.v1.Transaction
-	4,  // 14: ledger.v1.LedgerService.ListTransactions:output_type -> ledger.v1.ListTransactionsResponse
-	1,  // 15: ledger.v1.LedgerService.SetBudget:output_type -> ledger.v1.Budget
-	5,  // 16: ledger.v1.LedgerService.ListBudgets:output_type -> ledger.v1.ListBudgetsResponse
-	7,  // 17: ledger.v1.LedgerService.GetReportSummary:output_type -> ledger.v1.ReportSummaryResponse
-	10, // 18: ledger.v1.LedgerService.ImportTransactions:output_type -> ledger.v1.ImportResponse
-	13, // [13:19] is the sub-list for method output_type
-	7,  // [7:13] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	12, // 4: ledger.v1.ReportSummaryResponse.totals:type_name -> ledger.v1.ReportSummaryResponse.TotalsEntry
+	13, // 5: ledger.v1.ReportSummaryResponse.budget_percent:type_name -> ledger.v1.ReportSummaryResponse.BudgetPercentEntry
+	2,  // 6: ledger.v1.ImportRequest.items:type_name -> ledger.v1.CreateTransactionRequest
+	10, // 7: ledger.v1.ImportResponse.errors:type_name -> ledger.v1.ImportError
+	2,  // 8: ledger.v1.LedgerService.AddTransaction:input_type -> ledger.v1.CreateTransactionRequest
+	14, // 9: ledger.v1.LedgerService.ListTransactions:input_type -> google.protobuf.Empty
+	3,  // 10: ledger.v1.LedgerService.SetBudget:input_type -> ledger.v1.CreateBudgetRequest
+	14, // 11: ledger.v1.LedgerService.ListBudgets:input_type -> google.protobuf.Empty
+	6,  // 12: ledger.v1.LedgerService.GetReportSummary:input_type -> ledger.v1.ReportSummaryRequest
+	14, // 13: ledger.v1.LedgerService.ExportCSV:input_type -> google.protobuf.Empty
+	8,  // 14: ledger.v1.LedgerService.ImportCSV:input_type -> ledger.v1.CSVFile
+	9,  // 15: ledger.v1.LedgerService.ImportTransactions:input_type -> ledger.v1.ImportRequest
+	0,  // 16: ledger.v1.LedgerService.AddTransaction:output_type -> ledger.v1.Transaction
+	4,  // 17: ledger.v1.LedgerService.ListTransactions:output_type -> ledger.v1.ListTransactionsResponse
+	1,  // 18: ledger.v1.LedgerService.SetBudget:output_type -> ledger.v1.Budget
+	5,  // 19: ledger.v1.LedgerService.ListBudgets:output_type -> ledger.v1.ListBudgetsResponse
+	7,  // 20: ledger.v1.LedgerService.GetReportSummary:output_type -> ledger.v1.ReportSummaryResponse
+	8,  // 21: ledger.v1.LedgerService.ExportCSV:output_type -> ledger.v1.CSVFile
+	11, // 22: ledger.v1.LedgerService.ImportCSV:output_type -> ledger.v1.ImportResponse
+	11, // 23: ledger.v1.LedgerService.ImportTransactions:output_type -> ledger.v1.ImportResponse
+	16, // [16:24] is the sub-list for method output_type
+	8,  // [8:16] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_ledger_v1_ledger_proto_init() }
@@ -709,7 +776,7 @@ func file_ledger_v1_ledger_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ledger_v1_ledger_proto_rawDesc), len(file_ledger_v1_ledger_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
