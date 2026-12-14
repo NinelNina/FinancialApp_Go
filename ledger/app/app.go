@@ -9,6 +9,7 @@ import (
 	"ledger/internal/repository/rediscache"
 	"ledger/service"
 	"log"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/redis/go-redis/v9"
@@ -32,16 +33,9 @@ func New(ctx context.Context) (service.Service, func() error, error) {
 		return nil, nil, fmt.Errorf("PostgreSQL does not respond: %w", err)
 	}
 
-	redisClient := redis.NewClient(&redis.Options{
-		ContextTimeoutEnabled: true,
-		Addr:                  cfg.redisAddr,
-		Password:              cfg.redisPassword,
-		DB:                    cfg.redisDB,
-	})
+	redisClient := NewRedisClient(cfg.redisAddr, cfg.redisPassword, cfg.redisDB)
 	if err := redisClient.Ping(ctx).Err(); err != nil {
-		_ = redisClient.Close()
-		_ = db.Close()
-		return nil, nil, fmt.Errorf("Redis does not respond: %w", err)
+		log.Printf("Redis unavailable, using PostgreSQL: %v", err)
 	}
 
 	budgetRepository := pg.NewBudgetRepository(db)
@@ -49,7 +43,6 @@ func New(ctx context.Context) (service.Service, func() error, error) {
 	reportCache := rediscache.NewReportCache(redisClient)
 
 	log.Println("Successfully connected to PostgreSQL")
-	log.Println("Successfully connected to Redis")
 
 	svc := service.New(budgetRepository, expenseRepository, reportCache)
 	closeFn := func() error {
@@ -57,4 +50,13 @@ func New(ctx context.Context) (service.Service, func() error, error) {
 	}
 
 	return svc, closeFn, nil
+}
+
+func NewRedisClient(addr, password string, db int) *redis.Client {
+	const timeout = 100 * time.Millisecond
+	return redis.NewClient(&redis.Options{
+		Addr: addr, Password: password, DB: db, ContextTimeoutEnabled: true,
+		DialTimeout: timeout, ReadTimeout: timeout, WriteTimeout: timeout, PoolTimeout: timeout,
+		MaxRetries: -1, DialerRetries: 1,
+	})
 }

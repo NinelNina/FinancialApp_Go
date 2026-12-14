@@ -2,17 +2,12 @@ package service
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"hash/maphash"
 	"ledger/domain"
 	"log"
 	"math"
 	"sync"
 	"time"
 )
-
-const reportCacheTTL = 30 * time.Second
 
 type (
 	Budget          = domain.Budget
@@ -33,47 +28,21 @@ type Service interface {
 }
 
 type service struct {
-	seed          maphash.Seed
-	categoryLocks [256]chan struct{}
-	budgets       domain.BudgetRepository
-	expenses      domain.ExpenseRepository
-	cache         domain.ReportCache
+	budgets  domain.BudgetRepository
+	expenses domain.ExpenseRepository
+	cache    domain.ReportCache
 }
 
 var _ Service = (*service)(nil)
 
 func New(budgets domain.BudgetRepository, expenses domain.ExpenseRepository, cache domain.ReportCache) Service {
-	s := &service{
-		seed:     maphash.MakeSeed(),
-		budgets:  budgets,
-		expenses: expenses,
-		cache:    cache,
-	}
-	for i := range s.categoryLocks {
-		s.categoryLocks[i] = make(chan struct{}, 1)
-	}
-	return s
-}
-
-func (s *service) lockCategory(ctx context.Context, category string) (func(), error) {
-	lock := s.categoryLocks[maphash.String(s.seed, domain.UserID(ctx)+":"+category)%uint64(len(s.categoryLocks))]
-	select {
-	case lock <- struct{}{}:
-		return func() { <-lock }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return &service{budgets: budgets, expenses: expenses, cache: cache}
 }
 
 func (s *service) SetBudget(ctx context.Context, budget Budget) error {
 	if err := budget.Validate(); err != nil {
 		return err
 	}
-	unlock, err := s.lockCategory(ctx, budget.Category)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	if err := s.budgets.Upsert(ctx, budget); err != nil {
 		return err
 	}
@@ -82,31 +51,11 @@ func (s *service) SetBudget(ctx context.Context, budget Budget) error {
 }
 
 func (s *service) ListBudgets(ctx context.Context) ([]Budget, error) {
-	return s.budgets.List(ctx)
+	return cached(ctx, s.cache, "budgets", "", s.budgets.List)
 }
 
 func (s *service) AddTransaction(ctx context.Context, transaction Transaction) (Transaction, error) {
 	if err := transaction.Validate(); err != nil {
-		return Transaction{}, err
-	}
-
-	unlock, err := s.lockCategory(ctx, transaction.Category)
-	if err != nil {
-		return Transaction{}, err
-	}
-	defer unlock()
-	budget, err := s.budgets.GetByCategory(ctx, transaction.Category)
-	switch {
-	case err == nil:
-		spent, err := s.expenses.SumByCategory(ctx, transaction.Category)
-		if err != nil {
-			return Transaction{}, err
-		}
-		if math.Round(spent*100)+math.Round(transaction.Amount*100) > math.Round(budget.Limit*100) {
-			return Transaction{}, domain.ErrBudgetExceeded
-		}
-	case errors.Is(err, domain.ErrNotFound):
-	default:
 		return Transaction{}, err
 	}
 
@@ -119,8 +68,9 @@ func (s *service) AddTransaction(ctx context.Context, transaction Transaction) (
 
 func (s *service) invalidate(ctx context.Context) {
 	if s.cache != nil {
-		if err := s.cache.Invalidate(ctx, domain.UserID(ctx)); err != nil {
-			log.Print("report: invalidation failed")
+		if err := s.cache.Invalidate(context.WithoutCancel(ctx), domain.UserID(ctx)); err != nil {
+			cacheMetrics.Add("invalidation_errors", 1)
+			log.Printf("cache invalidation failed: %v", err)
 		}
 	}
 }
@@ -130,39 +80,9 @@ func (s *service) ListTransactions(ctx context.Context) ([]Transaction, error) {
 }
 
 func (s *service) GetReportSummary(ctx context.Context, from, to string) (ReportSummary, error) {
-	if err := ctx.Err(); err != nil {
-		return ReportSummary{}, err
-	}
-	user := domain.UserID(ctx)
-	revision, err := s.cache.Revision(ctx, user)
-	if err != nil {
-		return ReportSummary{}, err
-	}
-	key := fmt.Sprintf("report:summary:%s:%s:%s:%s", user, revision, from, to)
-
-	cached, found, err := s.cache.Get(ctx, key)
-	if err != nil {
-		return ReportSummary{}, err
-	}
-	if ctx.Err() != nil {
-		return ReportSummary{}, ctx.Err()
-	}
-	if found {
-		log.Print("report: cache hit")
-		return cached, nil
-	}
-
-	log.Print("report: cache miss")
-	summary, err := s.calculateSummary(ctx, from, to)
-	if err != nil {
-		return ReportSummary{}, err
-	}
-
-	_ = s.cache.Set(ctx, key, summary, reportCacheTTL)
-	if err := ctx.Err(); err != nil {
-		return ReportSummary{}, err
-	}
-	return summary, nil
+	return cached(ctx, s.cache, "report:summary", ":"+from+":"+to, func(ctx context.Context) (ReportSummary, error) {
+		return s.calculateSummary(ctx, from, to)
+	})
 }
 
 func (s *service) calculateSummary(ctx context.Context, from, to string) (ReportSummary, error) {

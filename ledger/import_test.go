@@ -12,8 +12,9 @@ import (
 func TestImportBudget(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	repo := &testExpenseRepository{}
-	svc := service.New(newTestBudgetRepository(), repo, nil)
+	b := newTestBudgetRepository()
+	repo := &testExpenseRepository{budgets: b}
+	svc := service.New(b, repo, nil)
 	if err := svc.SetBudget(ctx, domain.Budget{Category: "food", Limit: 50}); err != nil {
 		t.Fatal(err)
 	}

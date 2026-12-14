@@ -20,23 +20,21 @@ func NewReportCache(client *redis.Client) *ReportCache {
 	return &ReportCache{client: client}
 }
 
-func (c *ReportCache) Get(ctx context.Context, key string) (domain.ReportSummary, bool, error) {
+func (c *ReportCache) Get(ctx context.Context, key string, dst any) (bool, error) {
 	value, err := c.client.Get(ctx, key).Bytes()
 	if errors.Is(err, redis.Nil) {
-		return domain.ReportSummary{}, false, nil
+		return false, nil
 	}
 	if err != nil {
-		return domain.ReportSummary{}, false, err
+		return false, err
 	}
-
-	var summary domain.ReportSummary
-	if err := json.Unmarshal(value, &summary); err != nil {
-		return domain.ReportSummary{}, false, nil
+	if err := json.Unmarshal(value, dst); err != nil {
+		return false, err
 	}
-	return summary, true, nil
+	return true, nil
 }
 
-func (c *ReportCache) Set(ctx context.Context, key string, summary domain.ReportSummary, ttl time.Duration) error {
+func (c *ReportCache) Set(ctx context.Context, key string, summary any, ttl time.Duration) error {
 	data, err := json.Marshal(summary)
 	if err != nil {
 		return err

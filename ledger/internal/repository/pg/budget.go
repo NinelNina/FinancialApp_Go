@@ -3,7 +3,6 @@ package pg
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"ledger/domain"
 )
@@ -19,7 +18,12 @@ func NewBudgetRepository(db *sql.DB) *BudgetRepository {
 }
 
 func (r *BudgetRepository) Upsert(ctx context.Context, budget domain.Budget) error {
-	_, err := r.db.ExecContext(ctx,
+	tx, err := beginCategory(ctx, r.db, budget.Category)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx,
 		"INSERT INTO budgets (category, limit_amount, user_id) "+
 			"VALUES ($1, $2, $3) "+
 			"ON CONFLICT(user_id, category) DO UPDATE SET limit_amount = EXCLUDED.limit_amount",
@@ -27,21 +31,7 @@ func (r *BudgetRepository) Upsert(ctx context.Context, budget domain.Budget) err
 	if err != nil {
 		return fmt.Errorf("upsert budget: %w", err)
 	}
-	return nil
-}
-
-func (r *BudgetRepository) GetByCategory(ctx context.Context, category string) (domain.Budget, error) {
-	var budget domain.Budget
-	err := r.db.QueryRowContext(ctx,
-		"SELECT category, limit_amount FROM budgets WHERE category = $1 AND user_id=$2",
-		category, domain.UserID(ctx)).Scan(&budget.Category, &budget.Limit)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.Budget{}, domain.ErrNotFound
-	}
-	if err != nil {
-		return domain.Budget{}, fmt.Errorf("get budget by category: %w", err)
-	}
-	return budget, nil
+	return tx.Commit()
 }
 
 func (r *BudgetRepository) List(ctx context.Context) ([]domain.Budget, error) {
@@ -64,4 +54,17 @@ func (r *BudgetRepository) List(ctx context.Context) ([]domain.Budget, error) {
 		return nil, fmt.Errorf("iterate budgets: %w", err)
 	}
 	return budgets, nil
+}
+
+func beginCategory(ctx context.Context, db *sql.DB, category string) (*sql.Tx, error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", domain.UserID(ctx), category)
+	if err != nil {
+		tx.Rollback()
+		return nil, fmt.Errorf("lock budget category: %w", err)
+	}
+	return tx, nil
 }

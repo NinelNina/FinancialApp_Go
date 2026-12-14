@@ -10,7 +10,7 @@
 
 - [Gateway](gateway/README.md) принимает HTTP, проверяет JWT и вызывает Auth или Ledger по gRPC.
 - [Auth](auth/README.md) регистрирует пользователей, хранит хеши bcrypt в PostgreSQL и выдаёт JWT с идентификатором пользователя.
-- [Ledger](ledger/README.md) проверяет токен повторно, применяет лимиты, сохраняет данные в PostgreSQL и кэширует отчёты в Redis.
+- [Ledger](ledger/README.md) проверяет токен повторно, применяет лимиты, сохраняет данные в PostgreSQL и кэширует отчёты и списки бюджетов в Redis. При недоступности Redis данные берутся из PostgreSQL. [Метрики и тесты с Docker](ledger/README.md#redis-и-наблюдаемость).
 
 ## Первый запуск
 

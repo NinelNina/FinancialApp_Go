@@ -5,6 +5,7 @@ import (
 	"errors"
 	"ledger/domain"
 	"ledger/service"
+	"sync"
 	"testing"
 	"time"
 )
@@ -22,14 +23,6 @@ func (r *testBudgetRepository) Upsert(_ context.Context, budget domain.Budget) e
 	return nil
 }
 
-func (r *testBudgetRepository) GetByCategory(_ context.Context, category string) (domain.Budget, error) {
-	budget, ok := r.budgets[category]
-	if !ok {
-		return domain.Budget{}, domain.ErrNotFound
-	}
-	return budget, nil
-}
-
 func (r *testBudgetRepository) List(_ context.Context) ([]domain.Budget, error) {
 	budgets := make([]domain.Budget, 0, len(r.budgets))
 	for _, budget := range r.budgets {
@@ -39,11 +32,23 @@ func (r *testBudgetRepository) List(_ context.Context) ([]domain.Budget, error) 
 }
 
 type testExpenseRepository struct {
+	mu           sync.Mutex
+	budgets      *testBudgetRepository
 	transactions []domain.Transaction
 	nextID       int
 }
 
 func (r *testExpenseRepository) Add(_ context.Context, transaction domain.Transaction) (domain.Transaction, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.budgets != nil {
+		if b, ok := r.budgets.budgets[transaction.Category]; ok {
+			spent, _ := r.SumByCategory(context.Background(), transaction.Category)
+			if spent+transaction.Amount > b.Limit {
+				return domain.Transaction{}, domain.ErrBudgetExceeded
+			}
+		}
+	}
 	r.nextID++
 	transaction.ID = r.nextID
 	r.transactions = append(r.transactions, transaction)
@@ -141,7 +146,8 @@ func TestBudgetValidate(t *testing.T) {
 }
 
 func TestBudgetLimit(t *testing.T) {
-	svc := service.New(newTestBudgetRepository(), &testExpenseRepository{}, nil)
+	b := newTestBudgetRepository()
+	svc := service.New(b, &testExpenseRepository{budgets: b}, nil)
 	ctx := context.Background()
 
 	if err := svc.SetBudget(ctx, service.Budget{Category: "еда", Limit: 5000}); err != nil {
@@ -194,16 +200,6 @@ func (r *concurrentExpenses) SumByCategoryBetween(ctx context.Context, category,
 	}
 }
 
-type emptyCache struct{}
-
-func (emptyCache) Revision(context.Context, string) (string, error) { return "0", nil }
-func (emptyCache) Invalidate(context.Context, string) error         { return nil }
-
-func (emptyCache) Get(context.Context, string) (domain.ReportSummary, bool, error) {
-	return domain.ReportSummary{}, false, nil
-}
-func (emptyCache) Set(context.Context, string, domain.ReportSummary, time.Duration) error { return nil }
-
 func TestConcurrentSummary(t *testing.T) {
 	for _, mode := range []string{"success", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
@@ -219,7 +215,7 @@ func TestConcurrentSummary(t *testing.T) {
 				}},
 				started: make(chan string, 2), release: make(chan struct{}), stopped: make(chan string, 2),
 			}
-			svc := service.New(newTestBudgetRepository(), repo, emptyCache{})
+			svc := service.New(newTestBudgetRepository(), repo, nil)
 			done := make(chan error, 1)
 			var report domain.ReportSummary
 			go func() {

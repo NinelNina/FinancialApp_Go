@@ -6,9 +6,12 @@ import (
 	"ledger/app"
 	"ledger/internal/grpcserver"
 	pb "ledger/ledger/v1"
+	"ledger/service"
 	"log"
 	"net"
+	"net/http"
 	"os"
+	"time"
 
 	"github.com/joho/godotenv"
 	"google.golang.org/grpc"
@@ -39,6 +42,19 @@ func run() error {
 	if len(key) < 32 {
 		return errors.New("JWT_SECRET requires at least 32 bytes")
 	}
+	addr := os.Getenv("LEDGER_METRICS_ADDR")
+	if addr == "" {
+		addr = ":9090"
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /metrics", service.CacheMetrics)
+	metrics := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 3 * time.Second}
+	defer metrics.Close()
+	go func() {
+		if err := metrics.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("metrics: %v", err)
+		}
+	}()
 	server := grpc.NewServer(grpc.UnaryInterceptor(grpcserver.Authorize(key)))
 	pb.RegisterLedgerServiceServer(server, &grpcserver.Server{Service: svc})
 	log.Printf("Ledger gRPC listening on %s", listener.Addr())

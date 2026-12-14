@@ -18,13 +18,32 @@ func NewExpenseRepository(db *sql.DB) *ExpenseRepository {
 }
 
 func (r *ExpenseRepository) Add(ctx context.Context, transaction domain.Transaction) (domain.Transaction, error) {
-	err := r.db.QueryRowContext(ctx,
+	tx, err := beginCategory(ctx, r.db, transaction.Category)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	defer tx.Rollback()
+	var exceeded bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (
+ SELECT 1 FROM budgets WHERE user_id=$1 AND category=$2 AND limit_amount <
+ $3::numeric + (SELECT COALESCE(SUM(amount),0) FROM expenses WHERE user_id=$1 AND category=$2)
+ )`, domain.UserID(ctx), transaction.Category, transaction.Amount).Scan(&exceeded)
+	if err != nil {
+		return domain.Transaction{}, fmt.Errorf("check budget: %w", err)
+	}
+	if exceeded {
+		return domain.Transaction{}, domain.ErrBudgetExceeded
+	}
+	err = tx.QueryRowContext(ctx,
 		"INSERT INTO expenses (amount, category, description, date, user_id) "+
 			"VALUES ($1, $2, $3, $4, $5) RETURNING id",
 		transaction.Amount, transaction.Category, transaction.Description, transaction.Date, domain.UserID(ctx)).
 		Scan(&transaction.ID)
 	if err != nil {
 		return domain.Transaction{}, fmt.Errorf("add transaction: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.Transaction{}, err
 	}
 	return transaction, nil
 }
@@ -50,17 +69,6 @@ func (r *ExpenseRepository) List(ctx context.Context) ([]domain.Transaction, err
 		return nil, fmt.Errorf("iterate transactions: %w", err)
 	}
 	return transactions, nil
-}
-
-func (r *ExpenseRepository) SumByCategory(ctx context.Context, category string) (float64, error) {
-	var sum float64
-	err := r.db.QueryRowContext(ctx,
-		"SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE category = $1 AND user_id=$2",
-		category, domain.UserID(ctx)).Scan(&sum)
-	if err != nil {
-		return 0, fmt.Errorf("sum expenses by category: %w", err)
-	}
-	return sum, nil
 }
 
 func (r *ExpenseRepository) CategoriesBetween(ctx context.Context, from, to string) ([]string, error) {
